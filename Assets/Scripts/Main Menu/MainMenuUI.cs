@@ -168,21 +168,7 @@ public class MainMenuUI : MonoBehaviour
         BattleData.heroStats.Clear();
         foreach (var h in save.heroes)
         {
-            BattleData.heroStats.Add(new HeroData
-            {
-                heroName = h.heroName,
-                currHP = h.currHP,
-                currMP = h.currMP,
-                maxHP = h.maxHP,
-                maxMP = h.maxMP,
-                experience = h.experience,
-                gold = h.gold,
-                level = h.level,
-                expToNextLevel = h.expToNextLevel,
-                baseATK = h.baseATK,
-                baseDEF = h.baseDEF,
-                baseAGI = h.baseAGI
-            });
+            BattleData.heroStats.Add(h.ToHeroData());
         }
 
         // Restore defeated enemies

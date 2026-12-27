@@ -18,6 +18,39 @@ public class HeroSaveData
     public float baseATK;
     public float baseDEF;
     public float baseAGI;
+
+    // Convert between in-game hero data and save-file data (add new persistent stats here too)
+    public static HeroSaveData From(HeroData h) => new HeroSaveData
+    {
+        heroName = h.heroName,
+        currHP = h.currHP,
+        currMP = h.currMP,
+        maxHP = h.maxHP,
+        maxMP = h.maxMP,
+        experience = h.experience,
+        gold = h.gold,
+        level = h.level,
+        expToNextLevel = h.expToNextLevel,
+        baseATK = h.baseATK,
+        baseDEF = h.baseDEF,
+        baseAGI = h.baseAGI
+    };
+
+    public HeroData ToHeroData() => new HeroData
+    {
+        heroName = heroName,
+        currHP = currHP,
+        currMP = currMP,
+        maxHP = maxHP,
+        maxMP = maxMP,
+        experience = experience,
+        gold = gold,
+        level = level,
+        expToNextLevel = expToNextLevel,
+        baseATK = baseATK,
+        baseDEF = baseDEF,
+        baseAGI = baseAGI
+    };
 }
 
 [System.Serializable]

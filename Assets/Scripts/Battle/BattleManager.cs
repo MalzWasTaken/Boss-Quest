@@ -349,33 +349,6 @@ public class BattleManager : MonoBehaviour
         BattleResultUI.Instance?.ShowGameOver();
     }
 
-    IEnumerator ReturnToOverworld(float delay)
-    {
-        yield return new WaitForSeconds(delay);
-        AudioManager.Instance?.PlayOverworldMusic();
-        BattleData.heroStats.Clear();
-        foreach (var hero in heroes)
-        {
-            BattleData.heroStats.Add(new HeroData
-            {
-                heroName = hero.combatantName,
-                currHP = hero.currHP,
-                currMP = hero.currMP,
-                maxHP = hero.maxHP,
-                maxMP = hero.maxMP,
-                experience = hero.experience,
-                gold = hero.gold,
-                level = hero.level,
-                expToNextLevel = hero.expToNextLevel,
-                baseATK = hero.baseATK,
-                baseDEF = hero.baseDEF,
-                baseAGI = hero.baseAGI
-            });
-        }
-        BattleData.enemiesToSpawn.Clear();
-        UnityEngine.SceneManagement.SceneManager.LoadScene(BattleData.returnScene);
-    }
-
 
     public List<BaseEnemy> GetLivingEnemies()
     {

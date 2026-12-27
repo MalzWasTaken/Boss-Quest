@@ -36,21 +36,7 @@ public class GameManager : MonoBehaviour
         currentSave.heroes.Clear();
         foreach (var hero in heroes)
         {
-            currentSave.heroes.Add(new HeroSaveData
-            {
-                heroName = hero.combatantName,
-                currHP = hero.currHP,
-                currMP = hero.currMP,
-                maxHP = hero.maxHP,
-                maxMP = hero.maxMP,
-                experience = hero.experience,
-                gold = hero.gold,
-                level = hero.level,
-                expToNextLevel = hero.expToNextLevel,
-                baseATK = hero.baseATK,
-                baseDEF = hero.baseDEF,
-                baseAGI = hero.baseAGI
-            });
+            currentSave.heroes.Add(HeroSaveData.From(HeroData.FromHero(hero)));
         }
 
         currentSave.playerX = playerPosition.x;

@@ -90,21 +90,7 @@ public class PauseMenu : MonoBehaviour
         GameManager.Instance.currentSave.heroes.Clear();
         foreach (var h in BattleData.heroStats)
         {
-            GameManager.Instance.currentSave.heroes.Add(new HeroSaveData
-            {
-                heroName = h.heroName,
-                currHP = h.currHP,
-                currMP = h.currMP,
-                maxHP = h.maxHP,
-                maxMP = h.maxMP,
-                experience = h.experience,
-                gold = h.gold,
-                level = h.level,
-                expToNextLevel = h.expToNextLevel,
-                baseATK = h.baseATK,
-                baseDEF = h.baseDEF,
-                baseAGI = h.baseAGI
-            });
+            GameManager.Instance.currentSave.heroes.Add(HeroSaveData.From(h));
         }
 
         SaveSystem.Save(GameManager.Instance.currentSlot, GameManager.Instance.currentSave);

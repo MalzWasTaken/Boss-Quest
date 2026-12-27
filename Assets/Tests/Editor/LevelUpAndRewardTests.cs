@@ -114,17 +114,6 @@ public class LevelUpAndRewardTests
         return hero;
     }
 
-    static HeroData SnapshotLikeLeavingBattle(BaseHero hero) => new HeroData
-    {
-        // same fields BattleResultUI.ReturnToOverworld copies
-        heroName = hero.combatantName,
-        currHP = hero.currHP, currMP = hero.currMP,
-        maxHP = hero.maxHP, maxMP = hero.maxMP,
-        experience = hero.experience, gold = hero.gold,
-        level = hero.level, expToNextLevel = hero.expToNextLevel,
-        baseATK = hero.baseATK, baseDEF = hero.baseDEF, baseAGI = hero.baseAGI
-    };
-
     // ---------- Level-ups ----------
 
     [Test]
@@ -197,7 +186,7 @@ public class LevelUpAndRewardTests
         Assert.AreEqual(12, hero.currATK);
 
         // leave battle, then start a new one
-        BattleData.heroStats.Add(SnapshotLikeLeavingBattle(hero));
+        BattleData.heroStats.Add(HeroData.FromHero(hero));
         var nextBattleHero = RestoreIntoNewBattle(MakeDefinition("Malzino", atk: 10, def: 5, agi: 8));
 
         Assert.AreEqual(12, nextBattleHero.currATK, "ATK should not reset to the definition's 10");
@@ -222,6 +211,32 @@ public class LevelUpAndRewardTests
     }
 
     [Test]
+    public void LeaveBattle_Save_Load_KeepsEveryStat()
+    {
+        var hero = MakeHero(atk: 14, def: 7, agi: 18);
+        hero.currHP = 73; hero.currMP = 9; hero.maxHP = 120; hero.maxMP = 26;
+        hero.experience = 10; hero.gold = 340; hero.level = 3; hero.expToNextLevel = 225;
+
+        // leave battle -> pause-menu save -> JSON file -> load slot
+        var save = new SaveData();
+        save.heroes.Add(HeroSaveData.From(HeroData.FromHero(hero)));
+        var loaded = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(save)).heroes[0].ToHeroData();
+
+        Assert.AreEqual("Malzino", loaded.heroName);
+        Assert.AreEqual(73, loaded.currHP);
+        Assert.AreEqual(9, loaded.currMP);
+        Assert.AreEqual(120, loaded.maxHP);
+        Assert.AreEqual(26, loaded.maxMP);
+        Assert.AreEqual(10, loaded.experience);
+        Assert.AreEqual(340, loaded.gold);
+        Assert.AreEqual(3, loaded.level);
+        Assert.AreEqual(225, loaded.expToNextLevel);
+        Assert.AreEqual(14, loaded.baseATK);
+        Assert.AreEqual(7, loaded.baseDEF);
+        Assert.AreEqual(18, loaded.baseAGI);
+    }
+
+    [Test]
     public void OldSaveWithoutAtkDefAgi_FallsBackToDefinitionStats()
     {
         // a save written before the fix has no baseATK/baseDEF/baseAGI fields
@@ -230,12 +245,7 @@ public class LevelUpAndRewardTests
         var old = JsonUtility.FromJson<SaveData>(oldJson).heroes[0];
         Assert.AreEqual(0, old.baseATK, "missing fields load as 0");
 
-        BattleData.heroStats.Add(new HeroData
-        {
-            heroName = old.heroName, currHP = old.currHP, currMP = old.currMP, maxHP = old.maxHP, maxMP = old.maxMP,
-            experience = old.experience, gold = old.gold, level = old.level, expToNextLevel = old.expToNextLevel,
-            baseATK = old.baseATK, baseDEF = old.baseDEF, baseAGI = old.baseAGI
-        });
+        BattleData.heroStats.Add(old.ToHeroData()); // same as loading a slot from the main menu
         var hero = RestoreIntoNewBattle(MakeDefinition("Malzino", atk: 10, def: 5, agi: 8));
 
         Assert.AreEqual(10, hero.currATK, "should use the definition, not 0");

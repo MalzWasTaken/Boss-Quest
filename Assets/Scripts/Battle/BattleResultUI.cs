@@ -58,6 +58,7 @@ public class BattleResultUI : MonoBehaviour {
         
         victoryContinueButton.onClick.AddListener(() =>
         {
+            victoryContinueButton.interactable = false; // ignore double-clicks
             StartCoroutine(ReturnToOverworld());
         });
 
@@ -71,6 +72,7 @@ public class BattleResultUI : MonoBehaviour {
 
         gameOverReturnButton.onClick.AddListener(() =>
         {
+            gameOverReturnButton.interactable = false; // ignore double-clicks
             AudioManager.Instance?.ResetSavedTime();
             AudioManager.Instance?.PlayOverworldMusic();
             UnityEngine.SceneManagement.SceneManager.LoadScene(BattleData.gameOverScene);
@@ -99,21 +101,7 @@ public class BattleResultUI : MonoBehaviour {
         BattleData.heroStats.Clear();
         foreach (var hero in BattleManager.Instance.heroes)
         {
-            BattleData.heroStats.Add(new HeroData
-            {
-                heroName = hero.combatantName,
-                currHP = hero.currHP,
-                currMP = hero.currMP,
-                maxHP = hero.maxHP,
-                maxMP = hero.maxMP,
-                experience = hero.experience,
-                gold = hero.gold,
-                level = hero.level,
-                expToNextLevel = hero.expToNextLevel,
-                baseATK = hero.baseATK,
-                baseDEF = hero.baseDEF,
-                baseAGI = hero.baseAGI
-            });
+            BattleData.heroStats.Add(HeroData.FromHero(hero));
         }
         BattleData.enemiesToSpawn.Clear();
         UnityEngine.SceneManagement.SceneManager.LoadScene(BattleData.returnScene);

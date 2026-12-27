@@ -53,6 +53,7 @@ public class GameClearUI : MonoBehaviour
         if (mainMenuButton != null)
             mainMenuButton.onClick.AddListener(() =>
             {
+                mainMenuButton.interactable = false; // ignore double-clicks
                 BattleData.heroStats.Clear();
                 BattleData.defeatedEnemyIDs.Clear();
                 BattleData.isFinalBoss = false;

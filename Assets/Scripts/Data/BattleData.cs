@@ -29,4 +29,21 @@ public class HeroData
     public float baseATK;
     public float baseDEF;
     public float baseAGI;
+
+    // Snapshot a hero's stats when leaving a battle (add new persistent stats here)
+    public static HeroData FromHero(BaseHero hero) => new HeroData
+    {
+        heroName = hero.combatantName,
+        currHP = hero.currHP,
+        currMP = hero.currMP,
+        maxHP = hero.maxHP,
+        maxMP = hero.maxMP,
+        experience = hero.experience,
+        gold = hero.gold,
+        level = hero.level,
+        expToNextLevel = hero.expToNextLevel,
+        baseATK = hero.baseATK,
+        baseDEF = hero.baseDEF,
+        baseAGI = hero.baseAGI
+    };
 }

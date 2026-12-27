@@ -41,8 +41,8 @@ public class RewardManager : MonoBehaviour {
             hero.experience += expPerHero;
             Debug.Log($"{hero.combatantName} gained {expPerHero} EXP!");
 
-            //check for level up
-            if(hero.experience >= hero.expToNextLevel)
+            //check for level up (loop so big EXP rewards can give several levels at once)
+            while(hero.experience >= hero.expToNextLevel)
             {
                 StartCoroutine(LevelUp(hero,levelUps));
             }

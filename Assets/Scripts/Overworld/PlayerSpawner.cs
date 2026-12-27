@@ -6,11 +6,19 @@ public class PlayerSpawner : MonoBehaviour
     public GameObject player;
     public List <HeroDefinition> heroDefinitions;
 
+    [Tooltip("Seconds after returning to the overworld (after a battle or loading a save) where enemies ignore the player")]
+    public float postBattleSafeSeconds = 3f;
+
     private bool positionApplied = false;
 
     void Start()
     {
         Debug.Log($"PlayerSpawner: returnPosition = {BattleData.playerReturnPosition}");
+
+        // Returning to a saved spot (after a battle or loading a save): give the player time to walk away
+        OverworldEnemy.ignorePlayerUntil = BattleData.playerReturnPosition != Vector3.zero
+            ? Time.time + postBattleSafeSeconds
+            : 0f;
         
         if(BattleData.heroStats.Count == 0)
         {

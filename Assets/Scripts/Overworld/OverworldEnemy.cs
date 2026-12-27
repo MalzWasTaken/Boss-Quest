@@ -17,6 +17,11 @@ public class OverworldEnemy : MonoBehaviour
 
     public Transform player;
     private NavMeshAgent agent;
+
+    // After a battle the player gets a few seconds where enemies won't chase or start a fight
+    // (set by PlayerSpawner when the overworld loads)
+    public static float ignorePlayerUntil = 0f;
+    public static bool IsIgnoringPlayer(float now) => now < ignorePlayerUntil;
     private Vector3 wanderTarget;
     private bool battleTriggered = false;
 
@@ -39,8 +44,9 @@ public class OverworldEnemy : MonoBehaviour
         if (battleTriggered || player == null) return;
 
         float distance = Vector3.Distance(transform.position, player.position);
+        bool ignoringPlayer = IsIgnoringPlayer(Time.time);
 
-        if (distance < detectionRange)
+        if (distance < detectionRange && !ignoringPlayer)
         {      
             SetChasing(true);
             SetWalking(false);
@@ -57,7 +63,7 @@ public class OverworldEnemy : MonoBehaviour
                 SetNewWanderTarget();
         }
 
-        if (distance <= triggerDistance)
+        if (distance <= triggerDistance && !ignoringPlayer)
             TriggerBattle();
     }
 

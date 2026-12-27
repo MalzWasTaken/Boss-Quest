@@ -38,6 +38,8 @@ public class LevelUpAndRewardTests
         BattleData.defeatedEnemyIDs.Clear();
         BattleData.isFinalBoss = false;
         BattleData.triggeredEnemyID = "";
+        BattleData.playerReturnPosition = Vector3.zero;
+        OverworldEnemy.ignorePlayerUntil = 0f;
     }
 
     T Make<T>(string name) where T : Component
@@ -283,5 +285,41 @@ public class LevelUpAndRewardTests
 
         Assert.AreEqual(500, hero.gold, "boss gold given once, not twice");
         Assert.AreEqual(1f, Time.timeScale, "slow motion is undone");
+    }
+
+    // ---------- Post-battle safety window ----------
+
+    void RunPlayerSpawnerStart(float safeSeconds = 3f)
+    {
+        var spawner = Make<PlayerSpawner>("PlayerSpawner");
+        spawner.player = new GameObject("Player");
+        created.Add(spawner.player);
+        spawner.heroDefinitions = new List<HeroDefinition>();
+        spawner.postBattleSafeSeconds = safeSeconds;
+        typeof(PlayerSpawner)
+            .GetMethod("Start", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(spawner, null);
+    }
+
+    [Test]
+    public void ReturningFromBattle_EnemiesIgnorePlayerForSafeWindow()
+    {
+        BattleData.playerReturnPosition = new Vector3(12, 0, 5); // where the fight started
+        RunPlayerSpawnerStart(3f);
+
+        float now = Time.time;
+        Assert.IsTrue(OverworldEnemy.IsIgnoringPlayer(now), "safe right after returning");
+        Assert.IsTrue(OverworldEnemy.IsIgnoringPlayer(now + 2.9f), "still safe just before 3s");
+        Assert.IsFalse(OverworldEnemy.IsIgnoringPlayer(now + 3.01f), "enemies notice the player again after 3s");
+    }
+
+    [Test]
+    public void NewGame_NoSafeWindow()
+    {
+        OverworldEnemy.ignorePlayerUntil = 999999f; // leftover from an earlier session
+        BattleData.playerReturnPosition = Vector3.zero; // brand-new game, nowhere to return to
+        RunPlayerSpawnerStart(3f);
+
+        Assert.IsFalse(OverworldEnemy.IsIgnoringPlayer(Time.time));
     }
 }

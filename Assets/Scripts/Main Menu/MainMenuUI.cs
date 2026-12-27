@@ -178,7 +178,10 @@ public class MainMenuUI : MonoBehaviour
                 experience = h.experience,
                 gold = h.gold,
                 level = h.level,
-                expToNextLevel = h.expToNextLevel
+                expToNextLevel = h.expToNextLevel,
+                baseATK = h.baseATK,
+                baseDEF = h.baseDEF,
+                baseAGI = h.baseAGI
             });
         }
 

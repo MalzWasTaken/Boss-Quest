@@ -67,6 +67,11 @@ public class BattleSpawner : MonoBehaviour
                 hero.gold = data.gold;
                 hero.level = data.level;
                 hero.expToNextLevel = data.expToNextLevel;
+
+                // Keep level-up stat gains (older saves have 0 here, so keep the definition's base stats)
+                if (data.baseATK > 0) { hero.baseATK = data.baseATK; hero.currATK = data.baseATK; }
+                if (data.baseDEF > 0) { hero.baseDEF = data.baseDEF; hero.currDEF = data.baseDEF; }
+                if (data.baseAGI > 0) { hero.baseAGI = data.baseAGI; hero.currAGI = data.baseAGI; }
             }
             
             //now build abilities using the correct (saved) level

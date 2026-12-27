@@ -46,7 +46,10 @@ public class GameManager : MonoBehaviour
                 experience = hero.experience,
                 gold = hero.gold,
                 level = hero.level,
-                expToNextLevel = hero.expToNextLevel
+                expToNextLevel = hero.expToNextLevel,
+                baseATK = hero.baseATK,
+                baseDEF = hero.baseDEF,
+                baseAGI = hero.baseAGI
             });
         }
 

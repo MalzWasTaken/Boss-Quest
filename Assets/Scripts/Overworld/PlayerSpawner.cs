@@ -24,7 +24,10 @@ public class PlayerSpawner : MonoBehaviour
                     currMP = def.maxMP,
                     maxMP = def.maxMP,
                     level = 1,
-                    expToNextLevel = def.expToNextLevel
+                    expToNextLevel = def.expToNextLevel,
+                    baseATK = def.baseATK,
+                    baseDEF = def.baseDEF,
+                    baseAGI = def.baseAGI
                 });
             }
         }

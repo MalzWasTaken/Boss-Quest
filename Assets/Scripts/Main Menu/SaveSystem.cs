@@ -14,6 +14,10 @@ public class HeroSaveData
     public int gold;
     public int level;
     public int expToNextLevel;
+    // ATK/DEF/AGI grow on level-up, so they must persist too (0 = not saved, e.g. old save files)
+    public float baseATK;
+    public float baseDEF;
+    public float baseAGI;
 }
 
 [System.Serializable]

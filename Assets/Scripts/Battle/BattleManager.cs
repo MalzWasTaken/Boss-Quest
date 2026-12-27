@@ -307,8 +307,7 @@ public class BattleManager : MonoBehaviour
 
             if (BattleData.isFinalBoss)
             {
-                StartCoroutine(BossKillSequence());
-                RewardManager.Instance?.GiveRewardsGameClear(heroes, enemies);
+                StartCoroutine(BossKillSequence()); // gives game-clear rewards when the slow-mo ends
             }
             else
             {
@@ -367,7 +366,10 @@ public class BattleManager : MonoBehaviour
                 experience = hero.experience,
                 gold = hero.gold,
                 level = hero.level,
-                expToNextLevel = hero.expToNextLevel
+                expToNextLevel = hero.expToNextLevel,
+                baseATK = hero.baseATK,
+                baseDEF = hero.baseDEF,
+                baseAGI = hero.baseAGI
             });
         }
         BattleData.enemiesToSpawn.Clear();

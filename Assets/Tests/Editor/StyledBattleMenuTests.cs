@@ -673,12 +673,23 @@ public class StyledBattleMenuTests
         var fill = menu.TriangleFill;
         menu.TriangleOutline.GetCorners(out Vector2 a, out Vector2 tA, out Vector2 cap, out Vector2 tB, out Vector2 b);
         float w = menu.tipOutline;
-        Assert.AreEqual(w, DistanceToLine((a + tA) / 2f, fill.Tip, fill.BaseA), 0.05f, "border along the top edge");
-        Assert.AreEqual(w, DistanceToLine((b + tB) / 2f, fill.Tip, fill.BaseB), 0.05f, "border along the bottom edge");
-        Assert.AreEqual(w, Vector2.Distance(cap, fill.Tip), 0.05f, "a small flat cap at the point, not a long spike");
+        Assert.AreEqual(w, DistanceToLine(a, fill.Tip, fill.BaseA), 0.05f, "full-width border along the top edge");
+        Assert.AreEqual(w, DistanceToLine(b, fill.Tip, fill.BaseB), 0.05f, "full-width border along the bottom edge");
+        Assert.IsTrue(Inside(fill.Tip, a, cap, b), "the gold point is always wrapped in ink");
+        Vector2 outward = (fill.Tip - (fill.BaseA + fill.BaseB) / 2f).normalized;
+        Assert.AreEqual(tA, cap, "the ink edges meet in a single sharp point");
+        Assert.Greater(Vector2.Dot(cap - fill.Tip, outward), w * 3f, "the ink runs well past the gold point, like the mockup");
+        Assert.LessOrEqual(Vector2.Distance(cap, fill.Tip), 20f * w + 0.01f, "but never further than the limit");
     }
 
-    static float DistanceToLine(Vector2 p, Vector2 l1, Vector2 l2)
+    static bool Inside(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+    {
+        float Side(Vector2 u, Vector2 v, Vector2 q) => (v.x - u.x) * (q.y - u.y) - (v.y - u.y) * (q.x - u.x);
+        float d1 = Side(a, b, p), d2 = Side(b, c, p), d3 = Side(c, a, p);
+        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+    }
+
+        static float DistanceToLine(Vector2 p, Vector2 l1, Vector2 l2)
     {
         Vector2 d = (l2 - l1).normalized;
         Vector2 v = p - l1;

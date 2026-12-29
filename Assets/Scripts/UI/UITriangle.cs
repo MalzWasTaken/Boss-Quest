@@ -11,6 +11,8 @@ public class UITriangle : MaskableGraphic
     [SerializeField, Range(0f, 1f)] float fade;
     [Tooltip("Grow the triangle outward by this much on every side (for an outline drawn behind it).")]
     [SerializeField] float expand;
+    [Tooltip("How far the outline's point may run past the gold point, in outline widths. Longer spikes are shortened.")]
+    [SerializeField] float miterLimit = 20f;
 
     public Vector2 Tip => tip;
     public Vector2 BaseA => baseA;
@@ -24,8 +26,9 @@ public class UITriangle : MaskableGraphic
         SetVerticesDirty();
     }
 
-    // The outline of the shape, in "top-left, y down" space: base corner A, the point (as three
-    // corners when expanded, a flat cap instead of a long spike), base corner B.
+    // The outline of the shape, in "top-left, y down" space: base corner A, the point, base corner B.
+    // When expanded, the two outline edges meet in a sharp spike past the point (like an inked
+    // comic line), shortened if it would run further than miterLimit outline widths.
     public void GetCorners(out Vector2 a, out Vector2 tipA, out Vector2 tipCap, out Vector2 tipB, out Vector2 b)
     {
         Vector2 mid = (baseA + baseB) * 0.5f;
@@ -34,10 +37,33 @@ public class UITriangle : MaskableGraphic
         Vector2 na = Away(tip - baseA, mid - baseA);
         Vector2 nb = Away(baseB - tip, mid - tip);
         a = baseA + na * expand;
-        tipA = tip + na * expand;
-        tipCap = tip + outOfTip * expand;
-        tipB = tip + nb * expand;
         b = baseB + nb * expand;
+        tipA = tip + na * expand;
+        tipB = tip + nb * expand;
+        tipCap = tip + outOfTip * expand;
+        if (expand <= 0f) return;
+
+        // where the two pushed-out edges meet: a sharp point past the gold one.
+        // Very thin triangles would make that point run far off, so it is shortened (still sharp).
+        if (Intersect(tipA, tip - baseA, tipB, tip - baseB, out Vector2 spike)
+            && Vector2.Dot(spike - tip, outOfTip) > 0f)
+        {
+            Vector2 run = spike - tip;
+            float max = miterLimit * expand;
+            if (run.magnitude > max) spike = tip + run.normalized * max;
+            tipA = tipCap = tipB = spike;
+        }
+    }
+
+    static bool Intersect(Vector2 p, Vector2 r, Vector2 q, Vector2 s, out Vector2 hit)
+    {
+        float cross = r.x * s.y - r.y * s.x;
+        hit = default;
+        if (Mathf.Abs(cross) < 1e-6f) return false;
+        Vector2 qp = q - p;
+        float t = (qp.x * s.y - qp.y * s.x) / cross;
+        hit = p + r * t;
+        return true;
     }
 
     static Vector2 Away(Vector2 edge, Vector2 towardInside)

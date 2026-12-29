@@ -668,9 +668,21 @@ public class StyledBattleMenuTests
         Assert.AreEqual(0f, menu.TriangleFill.Fade);
         Assert.IsTrue(menu.TriangleOutline.enabled);
         Assert.AreEqual(TipPoint, menu.TriangleFill.Tip, "the gold point lands on the chest");
-        Assert.Greater(Vector2.Distance(menu.TriangleOutline.Tip, (menu.TriangleFill.BaseA + menu.TriangleFill.BaseB) / 2f),
-                       Vector2.Distance(TipPoint, (menu.TriangleFill.BaseA + menu.TriangleFill.BaseB) / 2f),
-                       "the ink outline pokes just past the gold point");
+
+        // the ink border is the same width all along BOTH long edges
+        var fill = menu.TriangleFill;
+        menu.TriangleOutline.GetCorners(out Vector2 a, out Vector2 tA, out Vector2 cap, out Vector2 tB, out Vector2 b);
+        float w = menu.tipOutline;
+        Assert.AreEqual(w, DistanceToLine((a + tA) / 2f, fill.Tip, fill.BaseA), 0.05f, "border along the top edge");
+        Assert.AreEqual(w, DistanceToLine((b + tB) / 2f, fill.Tip, fill.BaseB), 0.05f, "border along the bottom edge");
+        Assert.AreEqual(w, Vector2.Distance(cap, fill.Tip), 0.05f, "a small flat cap at the point, not a long spike");
+    }
+
+    static float DistanceToLine(Vector2 p, Vector2 l1, Vector2 l2)
+    {
+        Vector2 d = (l2 - l1).normalized;
+        Vector2 v = p - l1;
+        return Mathf.Abs(v.x * d.y - v.y * d.x);
     }
 
     [Test]

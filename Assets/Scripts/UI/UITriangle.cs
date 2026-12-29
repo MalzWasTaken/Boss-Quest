@@ -9,16 +9,43 @@ public class UITriangle : MaskableGraphic
     [SerializeField] Vector2 tip, baseA, baseB;
     [Tooltip("0 = solid to the point. 0.4 = the last 40% toward the point fades out.")]
     [SerializeField, Range(0f, 1f)] float fade;
+    [Tooltip("Grow the triangle outward by this much on every side (for an outline drawn behind it).")]
+    [SerializeField] float expand;
 
     public Vector2 Tip => tip;
     public Vector2 BaseA => baseA;
     public Vector2 BaseB => baseB;
     public float Fade => fade;
+    public float Expand => expand;
 
-    public void Set(Vector2 newTip, Vector2 a, Vector2 b, float newFade)
+    public void Set(Vector2 newTip, Vector2 a, Vector2 b, float newFade, float newExpand = 0f)
     {
-        tip = newTip; baseA = a; baseB = b; fade = Mathf.Clamp01(newFade);
+        tip = newTip; baseA = a; baseB = b; fade = Mathf.Clamp01(newFade); expand = Mathf.Max(0f, newExpand);
         SetVerticesDirty();
+    }
+
+    // The outline of the shape, in "top-left, y down" space: base corner A, the point (as three
+    // corners when expanded, a flat cap instead of a long spike), base corner B.
+    public void GetCorners(out Vector2 a, out Vector2 tipA, out Vector2 tipCap, out Vector2 tipB, out Vector2 b)
+    {
+        Vector2 mid = (baseA + baseB) * 0.5f;
+        Vector2 outOfTip = (tip - mid).sqrMagnitude > 1e-6f ? (tip - mid).normalized : Vector2.up;
+        // normals pointing away from the triangle on each long edge
+        Vector2 na = Away(tip - baseA, mid - baseA);
+        Vector2 nb = Away(baseB - tip, mid - tip);
+        a = baseA + na * expand;
+        tipA = tip + na * expand;
+        tipCap = tip + outOfTip * expand;
+        tipB = tip + nb * expand;
+        b = baseB + nb * expand;
+    }
+
+    static Vector2 Away(Vector2 edge, Vector2 towardInside)
+    {
+        Vector2 n = new Vector2(-edge.y, edge.x);
+        if (n.sqrMagnitude < 1e-8f) return Vector2.zero;
+        n.Normalize();
+        return Vector2.Dot(n, towardInside) > 0f ? -n : n;
     }
 
     protected override void OnPopulateMesh(VertexHelper vh)
@@ -26,32 +53,30 @@ public class UITriangle : MaskableGraphic
         vh.Clear();
         Rect r = rectTransform.rect;
         Vector2 L(Vector2 p) => new Vector2(r.xMin + p.x, r.yMax - p.y);
+        GetCorners(out Vector2 a, out Vector2 tA, out Vector2 cap, out Vector2 tB, out Vector2 b);
+
+        Color32 solid = color;
+        Color32 clear = solid; clear.a = 0;
+        Color32 tipColor = fade > 0f ? clear : solid;
+        // where the fade starts on each long edge (at the point itself when there is no fade)
+        Vector2 fa = Vector2.Lerp(tA, a, fade);
+        Vector2 fb = Vector2.Lerp(tB, b, fade);
 
         UIVertex v = UIVertex.simpleVert;
-        Color32 solid = color;
-
-        if (fade <= 0f)
-        {
-            v.color = solid;
-            v.position = L(tip); vh.AddVert(v);
-            v.position = L(baseA); vh.AddVert(v);
-            v.position = L(baseB); vh.AddVert(v);
-            vh.AddTriangle(0, 1, 2);
-            return;
-        }
-
-        // the fade line crosses both long edges, a fraction "fade" of the way from the point
-        Vector2 fa = Vector2.Lerp(tip, baseA, fade);
-        Vector2 fb = Vector2.Lerp(tip, baseB, fade);
-        Color32 clear = solid; clear.a = 0;
-
-        v.color = clear; v.position = L(tip); vh.AddVert(v);   // 0
-        v.color = solid; v.position = L(fa); vh.AddVert(v);    // 1
-        v.position = L(fb); vh.AddVert(v);                     // 2
-        v.position = L(baseA); vh.AddVert(v);                  // 3
-        v.position = L(baseB); vh.AddVert(v);                  // 4
-        vh.AddTriangle(0, 1, 2);   // fading point
-        vh.AddTriangle(1, 3, 4);   // solid body
-        vh.AddTriangle(1, 4, 2);
+        void Add(Vector2 p, Color32 c) { v.position = L(p); v.color = c; vh.AddVert(v); }
+        Add(a, solid);         // 0
+        Add(fa, solid);        // 1
+        Add(tA, tipColor);     // 2
+        Add(cap, tipColor);    // 3
+        Add(tB, tipColor);     // 4
+        Add(fb, solid);        // 5
+        Add(b, solid);         // 6
+        // the point (fades out when fade > 0)
+        vh.AddTriangle(1, 2, 3);
+        vh.AddTriangle(1, 3, 4);
+        vh.AddTriangle(1, 4, 5);
+        // the solid body
+        vh.AddTriangle(0, 1, 5);
+        vh.AddTriangle(0, 5, 6);
     }
 }

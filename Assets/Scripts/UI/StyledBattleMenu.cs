@@ -35,7 +35,7 @@ public class StyledBattleMenu : MonoBehaviour
     // How the triangle ends where it meets the hero
     public enum TipStyle { InkedPoint, FadeIn, InkedAndFaded }
     public TipStyle tipStyle = TipStyle.InkedPoint;
-    public float tipOutline = 4f;        // ink outline width for the inked styles
+    public float tipOutline = 5f;        // ink outline width for the inked styles
     [Range(0f, 1f)] public float tipFade = 0.4f;   // how much of the triangle fades, for the fade styles
 
     public class Entry
@@ -633,14 +633,12 @@ public class StyledBattleMenu : MonoBehaviour
 
         triangle.Set(tip, a, b, fade);
         var o = new Vector2(7, 7);
-        triangleShadow.Set(tip + o, a + o, b + o, fade);
+        triangleShadow.Set(tip + o, a + o, b + o, fade, inked ? tipOutline : 0f);
 
         triangleOutline.enabled = inked;
         if (!inked) return;
-        // an outline: the same triangle, a little longer at the point and wider at the base
-        Vector2 toBase = ((a + b) * 0.5f - tip).normalized;
-        Vector2 across = (b - a).normalized;
-        triangleOutline.Set(tip - toBase * tipOutline * 2f, a - across * tipOutline, b + across * tipOutline, fade);
+        // an even ink border on both long edges, with a small flat cap at the point
+        triangleOutline.Set(tip, a, b, fade, tipOutline);
     }
 
     // The two corners where the triangle meets the panel, level with a row (stage pixels).

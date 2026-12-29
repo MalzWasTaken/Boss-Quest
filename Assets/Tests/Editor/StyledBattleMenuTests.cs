@@ -619,6 +619,25 @@ public class StyledBattleMenuTests
         Assert.IsFalse(ui.StyledMenu.IsOpen, "no command panel until a hero's turn");
     }
 
+    // ---------- party cards ----------
+
+    [Test]
+    public void PartyCards_DrawFullBars_AtFullHealthAndMana()
+    {
+        Hero("Malzino");   // 100/100 HP, 20/20 MP
+        menu.ShowParty();
+
+        var fills = menu.GetComponentsInChildren<UIPolygon>(true)
+            .Where(p => p.name == "HpFill" || p.name == "MpFill").ToList();
+
+        Assert.AreEqual(2, fills.Count);
+        foreach (var f in fills)
+        {
+            Assert.Greater(f.Points.Count, 0, f.name + " is drawn");
+            Assert.AreEqual(120f, f.rectTransform.sizeDelta.x, 0.01f, f.name + " is full width");
+        }
+    }
+
     // ---------- hooked into the existing battle menu ----------
 
     [Test]

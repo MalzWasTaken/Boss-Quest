@@ -722,7 +722,7 @@ public class StyledBattleMenu : MonoBehaviour
 
     static void SetBar(UIPolygon fill, RectTransform rt, float x, float y, float width)
     {
-        if (Mathf.Abs(rt.sizeDelta.x - width) < 0.01f) return;
+        if (Mathf.Abs(rt.sizeDelta.x - width) < 0.01f && fill.Points.Count > 0) return;   // unchanged and already drawn
         Place(rt, x, y, Mathf.Max(0.001f, width), 8);
         fill.SetSkewedRect(20);
     }

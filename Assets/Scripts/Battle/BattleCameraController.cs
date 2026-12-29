@@ -53,7 +53,7 @@ public class BattleCameraController : MonoBehaviour
     public float behindHeight = 1.6f;
     public float behindLookHeight = 0.8f;
     [Range(0f, 1f)] public float behindLookBias = 0.75f;   // 0 = look at the hero, 1 = look at the enemy
-    public float behindPushIn = 0.8f;        // how far the camera creeps in during the shot
+    public float behindPushIn = 0f;          // 0 = the shot holds still; raise it for a slow creep toward the enemy
     [Header("  Healing and defending (front-on)")]
     public float supportDistance = 3.0f;
     public float supportHeight = 1.3f;

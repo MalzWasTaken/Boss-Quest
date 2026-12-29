@@ -46,18 +46,14 @@ public class BattleCameraController : MonoBehaviour
     public bool useActionCamera = true;
     public float actionGlideTime = 0.35f;     // how long the camera takes to reach each new shot
     public float actionShotLength = 2.6f;     // how long the slow push-in lasts
-    [Header("  Hero attacking (side-on two-shot)")]
-    public float attackSideDistance = 4.2f;   // how far out to the side of the fight
-    public float attackBackDistance = 1.2f;   // pulled back toward the attacker
-    public float attackHeight = 1.1f;
-    public float attackLookHeight = 0.7f;
-    [Range(0f, 1f)] public float attackLookBias = 0.6f;   // 0 = look at attacker, 1 = look at target
-    public float attackPushIn = 0.9f;         // how far the camera creeps in during the shot
-    [Header("  Enemy attacking (over the enemy's shoulder)")]
-    public float enemyShoulderBack = 2.6f;
-    public float enemyShoulderSide = 1.3f;
-    public float enemyShoulderHeight = 1.7f;
-    public float enemyPushIn = 0.6f;
+    [Header("  Attacks (always from behind the hero)")]
+    [Tooltip("Hero attacking: behind the attacker. Enemy attacking: behind the hero being hit.")]
+    public float behindDistance = 3.0f;      // how far behind the hero
+    public float behindSide = 1.3f;          // off to the shoulder on the outside of the battlefield
+    public float behindHeight = 1.6f;
+    public float behindLookHeight = 0.8f;
+    [Range(0f, 1f)] public float behindLookBias = 0.75f;   // 0 = look at the hero, 1 = look at the enemy
+    public float behindPushIn = 0.8f;        // how far the camera creeps in during the shot
     [Header("  Healing and defending (front-on)")]
     public float supportDistance = 3.0f;
     public float supportHeight = 1.3f;
@@ -241,7 +237,7 @@ public class BattleCameraController : MonoBehaviour
         isFocusing = true;
         StopAllCoroutines();
         if (useActionCamera && attacker != null && target != null)
-            StartCoroutine(attacker is BaseHero ? HeroAttackShot(attacker, target) : EnemyAttackShot(attacker, target));
+            StartCoroutine(AttackShot(attacker, target));
         else
             StartCoroutine(FocusRoutine(attacker, target, introShot));
     }
@@ -292,34 +288,21 @@ public class BattleCameraController : MonoBehaviour
         lastShaken = transform.position;
     }
 
-    // Where a hero-attack shot starts and where it looks
-    public void GetHeroAttackShot(Vector3 attackerPos, Vector3 targetPos, Vector3 battleCentre,
+    // Over a hero's shoulder, looking at the enemy they are fighting. Used both when the hero
+    // attacks (behind the attacker) and when an enemy attacks them (behind the one being hit).
+    public void GetBehindHeroShot(Vector3 heroPos, Vector3 enemyPos, Vector3 battleCentre,
                                   out Vector3 camPos, out Vector3 lookAt, out Vector3 pushDir)
     {
-        Vector3 dir = targetPos - attackerPos; dir.y = 0f;
+        Vector3 dir = enemyPos - heroPos; dir.y = 0f;
         if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
         dir.Normalize();
         Vector3 side = Vector3.Cross(Vector3.up, dir);
-        Vector3 mid = (attackerPos + targetPos) * 0.5f;
-        // stand on the outside of the battlefield so nobody blocks the shot
-        Vector3 outward = mid - battleCentre; outward.y = 0f;
-        if (Vector3.Dot(side, outward) < 0f) side = -side;
+        // pick the shoulder on the outside of the battlefield so nobody blocks the shot
+        Vector3 outward = heroPos - battleCentre; outward.y = 0f;
+        if (outward.sqrMagnitude > 0.0001f && Vector3.Dot(side, outward) < 0f) side = -side;
 
-        camPos = mid + side * attackSideDistance - dir * attackBackDistance + Vector3.up * attackHeight;
-        lookAt = Vector3.Lerp(attackerPos, targetPos, attackLookBias) + Vector3.up * attackLookHeight;
-        pushDir = (lookAt - camPos).normalized;
-    }
-
-    // Over the enemy's shoulder, looking at the hero it is about to hit
-    public void GetEnemyAttackShot(Vector3 enemyPos, Vector3 heroPos,
-                                   out Vector3 camPos, out Vector3 lookAt, out Vector3 pushDir)
-    {
-        Vector3 dir = heroPos - enemyPos; dir.y = 0f;
-        if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
-        dir.Normalize();
-        Vector3 right = Vector3.Cross(Vector3.up, dir);
-        camPos = enemyPos - dir * enemyShoulderBack + right * enemyShoulderSide + Vector3.up * enemyShoulderHeight;
-        lookAt = Vector3.Lerp(enemyPos, heroPos, 0.7f) + Vector3.up * 0.8f;
+        camPos = heroPos - dir * behindDistance + side * behindSide + Vector3.up * behindHeight;
+        lookAt = Vector3.Lerp(heroPos, enemyPos, behindLookBias) + Vector3.up * behindLookHeight;
         pushDir = (lookAt - camPos).normalized;
     }
 
@@ -335,18 +318,14 @@ public class BattleCameraController : MonoBehaviour
         return n > 0 ? c / n : transform.position;
     }
 
-    IEnumerator HeroAttackShot(Combatant attacker, Combatant target)
+    // Always shot from behind whichever side is the player's
+    IEnumerator AttackShot(Combatant attacker, Combatant target)
     {
-        GetHeroAttackShot(attacker.transform.position, target.transform.position, BattleCentre(),
+        Combatant hero = attacker is BaseHero ? attacker : target;
+        Combatant other = hero == attacker ? target : attacker;
+        GetBehindHeroShot(hero.transform.position, other.transform.position, BattleCentre(),
                           out Vector3 pos, out Vector3 look, out Vector3 push);
-        yield return MovingShot(pos, look, push * attackPushIn, null);
-    }
-
-    IEnumerator EnemyAttackShot(Combatant enemy, Combatant hero)
-    {
-        GetEnemyAttackShot(enemy.transform.position, hero.transform.position,
-                           out Vector3 pos, out Vector3 look, out Vector3 push);
-        yield return MovingShot(pos, look, push * enemyPushIn, null);
+        yield return MovingShot(pos, look, push * behindPushIn, null);
     }
 
     // Front-on shot of a hero (healing or defending), drifting slowly around them

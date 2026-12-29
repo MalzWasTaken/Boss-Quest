@@ -561,31 +561,41 @@ public class StyledBattleMenuTests
     // ---------- action camera ----------
 
     [Test]
-    public void HeroAttackShot_IsSideOn_FromTheOutsideOfTheBattlefield()
+    public void AttackShot_IsFromBehindTheHero_LookingAtTheEnemy()
     {
         var cam = Make<BattleCameraController>("Camera");
         Vector3 hero = Vector3.zero, slime = new Vector3(0, 0, 6);
 
-        cam.GetHeroAttackShot(hero, slime, new Vector3(-3, 0, 3), out Vector3 pos, out Vector3 look, out Vector3 push);
-        Assert.Greater(pos.x, 2f, "battlefield is to the left, so the camera stands out to the right");
-        Assert.That(pos.z, Is.InRange(0f, 6f), "level with the fight, framing both");
-        Assert.That(look.z, Is.InRange(3f, 6f), "looking a bit more at the target than the attacker");
-        Assert.Greater(Vector3.Dot(push, (look - pos).normalized), 0.99f, "pushes in toward what it looks at");
+        cam.GetBehindHeroShot(hero, slime, new Vector3(-3, 0, 3), out Vector3 pos, out Vector3 look, out Vector3 push);
 
-        cam.GetHeroAttackShot(hero, slime, new Vector3(3, 0, 3), out Vector3 flipped, out _, out _);
-        Assert.Less(flipped.x, -2f, "battlefield on the other side flips the camera");
+        Assert.Less(pos.z, 0f, "behind the hero");
+        Assert.Greater(pos.x, 0f, "over the shoulder on the outside of the battlefield");
+        Assert.That(look.z, Is.InRange(3f, 6f), "looking past the hero at the enemy");
+        Assert.Greater(Vector3.Dot(push, (look - pos).normalized), 0.99f, "pushes in toward the enemy");
+
+        cam.GetBehindHeroShot(hero, slime, new Vector3(3, 0, 3), out Vector3 flipped, out _, out _);
+        Assert.Less(flipped.x, 0f, "battlefield on the other side: the other shoulder");
     }
 
     [Test]
-    public void EnemyAttackShot_IsOverTheEnemysShoulder()
+    public void EnemyAttacking_UsesTheSameShot_FromBehindTheHeroBeingHit()
     {
         var cam = Make<BattleCameraController>("Camera");
-        Vector3 slime = new Vector3(0, 0, 6), hero = Vector3.zero;
+        var hero = Hero("Malzino");
+        var slime = Enemy("Slime");
+        hero.transform.position = Vector3.zero;
+        slime.transform.position = new Vector3(0, 0, 6);
+        cam.actionGlideTime = 0f;
 
-        cam.GetEnemyAttackShot(slime, hero, out Vector3 pos, out Vector3 look, out _);
+        // run the enemy's attack shot one step: it should glide straight to behind the hero
+        var shot = (System.Collections.IEnumerator)typeof(BattleCameraController)
+            .GetMethod("AttackShot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .Invoke(cam, new object[] { slime, hero });
+        var inner = (System.Collections.IEnumerator)(shot.MoveNext() ? shot.Current : null);
+        inner.MoveNext();
 
-        Assert.Greater(pos.z, 6f, "behind the enemy");
-        Assert.Less(look.z, 6f, "looking past it at the hero");
+        Assert.Less(cam.transform.position.z, 0f, "camera is behind the hero, not the slime");
+        Assert.Greater(Vector3.Dot(cam.transform.forward, Vector3.forward), 0.5f, "facing the slime");
     }
 
     [Test]

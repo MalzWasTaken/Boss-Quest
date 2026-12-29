@@ -637,8 +637,25 @@ public class StyledBattleMenu : MonoBehaviour
 
         triangleOutline.enabled = inked;
         if (!inked) return;
-        // an even ink border on both long edges, with a small flat cap at the point
+
+        // The ink spike runs past the gold point. Pull the gold back so the very end of the
+        // spike (what the eye reads as the point) lands on the hero instead of past them.
         triangleOutline.Set(tip, a, b, fade, tipOutline);
+        triangleOutline.GetCorners(out _, out _, out Vector2 spike, out _, out _);
+        Vector2 goldTip = tip - (spike - tip);
+        triangle.Set(goldTip, a, b, fade);
+        triangleShadow.Set(goldTip + o, a + o, b + o, fade, tipOutline);
+        triangleOutline.Set(goldTip, a, b, fade, tipOutline);
+    }
+
+    // Where the visible point ends up (the ink spike for inked styles, the gold point otherwise)
+    public Vector2 VisiblePoint
+    {
+        get
+        {
+            if (triangleOutline.enabled) { triangleOutline.GetCorners(out _, out _, out Vector2 s, out _, out _); return s; }
+            return triangle.Tip;
+        }
     }
 
     // The two corners where the triangle meets the panel, level with a row (stage pixels).
@@ -668,7 +685,7 @@ public class StyledBattleMenu : MonoBehaviour
 
     readonly Dictionary<BaseHero, Renderer[]> rendererCache = new Dictionary<BaseHero, Renderer[]>();
 
-    // Where the triangle's tip attaches: the middle of the hero's chest
+    // Where the triangle points: the middle of the hero's body (halfway between chest and hips)
     Vector3 TorsoPosition(BaseHero h)
     {
         var anim = h.GetComponentInChildren<Animator>();
@@ -677,6 +694,8 @@ public class StyledBattleMenu : MonoBehaviour
             var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest)
                      ?? anim.GetBoneTransform(HumanBodyBones.Chest)
                      ?? anim.GetBoneTransform(HumanBodyBones.Spine);
+            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            if (chest != null && hips != null) return (chest.position + hips.position) * 0.5f;
             if (chest != null) return chest.position;
         }
         if (!rendererCache.TryGetValue(h, out var renderers) || renderers == null)
@@ -684,7 +703,7 @@ public class StyledBattleMenu : MonoBehaviour
         if (renderers.Length == 0) return h.transform.position + Vector3.up * 1.2f;
         Bounds b = renderers[0].bounds;
         foreach (var r in renderers) b.Encapsulate(r.bounds);
-        return new Vector3(b.center.x, b.min.y + b.size.y * 0.62f, b.center.z);   // about chest height
+        return new Vector3(b.center.x, b.min.y + b.size.y * 0.55f, b.center.z);   // middle of the body
     }
 
     void BuildPartyCardsIfNeeded()

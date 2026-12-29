@@ -667,7 +667,8 @@ public class StyledBattleMenuTests
 
         Assert.AreEqual(0f, menu.TriangleFill.Fade);
         Assert.IsTrue(menu.TriangleOutline.enabled);
-        Assert.AreEqual(TipPoint, menu.TriangleFill.Tip, "the gold point lands on the chest");
+        Assert.Less(Vector2.Distance(menu.VisiblePoint, TipPoint), 0.5f, "the end of the ink spike lands on the hero");
+        Assert.Greater(Vector2.Distance(menu.TriangleFill.Tip, TipPoint), 10f, "the gold stops short to make room for the spike");
 
         // the ink border is the same width all along BOTH long edges
         var fill = menu.TriangleFill;
@@ -704,6 +705,7 @@ public class StyledBattleMenuTests
 
         Assert.AreEqual(0.4f, menu.TriangleFill.Fade, 0.001f);
         Assert.IsFalse(menu.TriangleOutline.enabled);
+        Assert.AreEqual(TipPoint, menu.VisiblePoint, "no ink: the gold point itself lands on the hero");
     }
 
     [Test]

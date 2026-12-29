@@ -47,6 +47,8 @@ public class BattleMenuUI : MonoBehaviour
     [Header("New slanted battle menu (B2)")]
     [Tooltip("On: the new slanted gold menu with the triangle from the hero. Off: the original menu.")]
     public bool useStyledMenu = true;
+    [Tooltip("How the triangle ends at the hero. Can be changed while playing.")]
+    public StyledBattleMenu.TipStyle triangleTip = StyledBattleMenu.TipStyle.InkedPoint;
     private StyledBattleMenu styledMenu;
     public StyledBattleMenu StyledMenu => styledMenu;
 
@@ -420,6 +422,7 @@ public class BattleMenuUI : MonoBehaviour
             styledMenu.attackAction = attackAction;
             styledMenu.defendAction = defendAction;
             styledMenu.onRun = OnRunPressed;
+            styledMenu.tipStyle = triangleTip;
             EnemyIndicator.hideAll = true;
         }
         return styledMenu;
@@ -428,7 +431,7 @@ public class BattleMenuUI : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        
+        if (styledMenu != null) styledMenu.tipStyle = triangleTip;   // live switching from the Inspector
     }
 
     

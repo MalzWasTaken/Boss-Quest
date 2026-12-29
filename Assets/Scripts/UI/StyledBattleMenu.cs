@@ -8,7 +8,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 // The "B2" battle menu: a slanted gold panel with a diagonal command stack, and a thin
-// triangle from the active hero's head to the selected row. Builds its own UI from code,
+// triangle from the active hero's chest to the selected row. Builds its own UI from code,
 // so no scene wiring is needed. BattleMenuUI creates it and hands it each hero's turn.
 //
 // Layout numbers are in "stage" pixels: a 1280x720 area, (0,0) top-left, y down,
@@ -31,6 +31,12 @@ public class StyledBattleMenu : MonoBehaviour
     const float TriangleHalfWidth = 24f;   // half the width of the triangle where it meets the panel
 
     public enum Mode { Commands, Abilities, Enemies, Allies }
+
+    // How the triangle ends where it meets the hero
+    public enum TipStyle { InkedPoint, FadeIn, InkedAndFaded }
+    public TipStyle tipStyle = TipStyle.InkedPoint;
+    public float tipOutline = 4f;        // ink outline width for the inked styles
+    [Range(0f, 1f)] public float tipFade = 0.4f;   // how much of the triangle fades, for the fade styles
 
     public class Entry
     {
@@ -70,7 +76,10 @@ public class StyledBattleMenu : MonoBehaviour
 
     // ---------- UI objects ----------
     RectTransform stage, menuRoot, panel, rowsRoot, headerTab, descriptionBox, partyRoot;
-    UIPolygon triangle, triangleShadow, spark, headerBg;
+    UITriangle triangle, triangleOutline, triangleShadow;
+    UIPolygon headerBg;
+    public UITriangle TriangleFill => triangle;          // tests
+    public UITriangle TriangleOutline => triangleOutline;
     TextMeshProUGUI headerText, descriptionText, hintText;
     RectTransform targetArrow;
     Combatant arrowTarget;
@@ -133,12 +142,9 @@ public class StyledBattleMenu : MonoBehaviour
         Place(menuRoot, 0, 0, StageW, StageH);
 
         // triangle from the hero to the panel (drawn under the panel)
-        triangleShadow = NewPolygon("TriangleShadow", menuRoot, 0, 0, StageW, StageH, Ink);
-        triangle = NewPolygon("Triangle", menuRoot, 0, 0, StageW, StageH, Gold);
-        spark = NewPolygon("Spark", menuRoot, 0, 0, 46, 46, Bone);
-        spark.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-        spark.SetNormalizedPoints(V(0.5f, 0), V(0.6f, 0.4f), V(1, 0.5f), V(0.6f, 0.6f),
-                                  V(0.5f, 1), V(0.4f, 0.6f), V(0, 0.5f), V(0.4f, 0.4f));
+        triangleShadow = NewTriangle("TriangleShadow", Ink);
+        triangleOutline = NewTriangle("TriangleOutline", Ink);
+        triangle = NewTriangle("Triangle", Gold);
 
         // the slanted gold panel
         panel = NewRect("Panel", menuRoot);
@@ -612,14 +618,29 @@ public class StyledBattleMenu : MonoBehaviour
     void UpdateTriangle()
     {
         bool visible = TryGetHeroStagePoint(out Vector2 tip);
-        triangle.enabled = triangleShadow.enabled = spark.enabled = visible;
+        triangle.enabled = triangleShadow.enabled = visible;
+        triangleOutline.enabled = visible && tipStyle != TipStyle.FadeIn;
         if (!visible) return;
+        DrawTriangle(tip, TriangleBase(baseY));
+    }
 
-        (Vector2 a, Vector2 b) = TriangleBase(baseY);
-        triangle.SetPoints(tip, a, b);
+    // Draws the connector in the chosen tip style. Public so tests can check each style.
+    public void DrawTriangle(Vector2 tip, (Vector2 a, Vector2 b) bottom)
+    {
+        var (a, b) = bottom;
+        bool inked = tipStyle != TipStyle.FadeIn;
+        float fade = tipStyle == TipStyle.InkedPoint ? 0f : tipFade;
+
+        triangle.Set(tip, a, b, fade);
         var o = new Vector2(7, 7);
-        triangleShadow.SetPoints(tip + o, a + o, b + o);
-        spark.rectTransform.anchoredPosition = new Vector2(tip.x, -tip.y);
+        triangleShadow.Set(tip + o, a + o, b + o, fade);
+
+        triangleOutline.enabled = inked;
+        if (!inked) return;
+        // an outline: the same triangle, a little longer at the point and wider at the base
+        Vector2 toBase = ((a + b) * 0.5f - tip).normalized;
+        Vector2 across = (b - a).normalized;
+        triangleOutline.Set(tip - toBase * tipOutline * 2f, a - across * tipOutline, b + across * tipOutline, fade);
     }
 
     // The two corners where the triangle meets the panel, level with a row (stage pixels).
@@ -796,6 +817,16 @@ public class StyledBattleMenu : MonoBehaviour
         rt.pivot = new Vector2(0f, 1f);
         rt.sizeDelta = new Vector2(w, h);
         rt.anchoredPosition = new Vector2(x, -y);
+    }
+
+    UITriangle NewTriangle(string name, Color color)
+    {
+        var rt = NewRect(name, menuRoot);
+        Place(rt, 0, 0, StageW, StageH);
+        var t = rt.gameObject.AddComponent<UITriangle>();
+        t.color = color;
+        t.raycastTarget = false;
+        return t;
     }
 
     static UIPolygon NewPolygon(string name, RectTransform parent, float x, float y, float w, float h, Color color)

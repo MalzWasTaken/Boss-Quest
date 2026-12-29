@@ -648,6 +648,63 @@ public class StyledBattleMenuTests
         }
     }
 
+    // ---------- triangle tip styles ----------
+
+    static readonly Vector2 TipPoint = new Vector2(550, 600);
+    static (Vector2, Vector2) BaseOfRow0 => StyledBattleMenu.TriangleBase(66f);
+
+    [Test]
+    public void TheWhiteStarIsGone()
+    {
+        Assert.IsFalse(menu.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Spark"));
+    }
+
+    [Test]
+    public void InkedPoint_HasAnOutline_AndNoFade()
+    {
+        menu.tipStyle = StyledBattleMenu.TipStyle.InkedPoint;
+        menu.DrawTriangle(TipPoint, BaseOfRow0);
+
+        Assert.AreEqual(0f, menu.TriangleFill.Fade);
+        Assert.IsTrue(menu.TriangleOutline.enabled);
+        Assert.AreEqual(TipPoint, menu.TriangleFill.Tip, "the gold point lands on the chest");
+        Assert.Greater(Vector2.Distance(menu.TriangleOutline.Tip, (menu.TriangleFill.BaseA + menu.TriangleFill.BaseB) / 2f),
+                       Vector2.Distance(TipPoint, (menu.TriangleFill.BaseA + menu.TriangleFill.BaseB) / 2f),
+                       "the ink outline pokes just past the gold point");
+    }
+
+    [Test]
+    public void FadeIn_FadesThePoint_WithNoOutline()
+    {
+        menu.tipStyle = StyledBattleMenu.TipStyle.FadeIn;
+        menu.DrawTriangle(TipPoint, BaseOfRow0);
+
+        Assert.AreEqual(0.4f, menu.TriangleFill.Fade, 0.001f);
+        Assert.IsFalse(menu.TriangleOutline.enabled);
+    }
+
+    [Test]
+    public void InkedAndFaded_DoesBoth()
+    {
+        menu.tipStyle = StyledBattleMenu.TipStyle.InkedAndFaded;
+        menu.DrawTriangle(TipPoint, BaseOfRow0);
+
+        Assert.AreEqual(0.4f, menu.TriangleFill.Fade, 0.001f);
+        Assert.IsTrue(menu.TriangleOutline.enabled);
+        Assert.AreEqual(0.4f, menu.TriangleOutline.Fade, 0.001f, "the outline fades with it");
+    }
+
+    [Test]
+    public void BattleMenuUI_PassesItsTipChoiceToTheMenu()
+    {
+        var ui = WireBattle();
+        ui.triangleTip = StyledBattleMenu.TipStyle.FadeIn;
+
+        ui.ShowForHero(Hero("Malzino"));
+
+        Assert.AreEqual(StyledBattleMenu.TipStyle.FadeIn, ui.StyledMenu.tipStyle);
+    }
+
     // ---------- hooked into the existing battle menu ----------
 
     [Test]

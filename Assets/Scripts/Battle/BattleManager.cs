@@ -144,6 +144,42 @@ public class BattleManager : MonoBehaviour
         PromptNextHero();
     }
 
+    // ---------- changing your mind during planning ----------
+
+    // The living hero who chose just before the current one, or null if this is the first.
+    public BaseHero PreviousPlanningHero()
+    {
+        for (int i = Mathf.Min(currentHeroIndex, heroes.Count) - 1; i >= 0; i--)
+            if (heroes[i] != null && heroes[i].IsAlive) return heroes[i];
+        return null;
+    }
+
+    // Undo the previous hero's choice and give them their turn again. Works for any party size.
+    public bool GoBackToPreviousHero()
+    {
+        BaseHero previous = PreviousPlanningHero();
+        if (previous == null) return false;
+
+        int planIndex = plannedActions.FindLastIndex(p => p.user == previous);
+        if (planIndex >= 0)
+        {
+            if (plannedActions[planIndex].action is DefendAction)
+            {
+                previous.isDefending = false;
+                var anim = previous.GetComponent<HeroAnimator>();
+                anim?.StopBlocking();
+                anim?.StartIdling();
+            }
+            plannedActions.RemoveAt(planIndex);
+        }
+
+        currentHeroIndex = heroes.IndexOf(previous);
+        PromptNextHero();
+        return true;
+    }
+
+    public int PlannedActionCount => plannedActions.Count;
+
     //execution phase
 
 

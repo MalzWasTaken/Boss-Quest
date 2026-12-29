@@ -33,10 +33,10 @@ public class BattleCameraController : MonoBehaviour
     public bool useShoulderCamDuringPlanning = true;
     public float shoulderBack = 3.6f;      // how far behind the hero
     public float shoulderSide = 1.7f;      // how far to the hero's right (puts the hero on the left of the screen)
-    public float shoulderHeight = 2.1f;    // camera height above the hero's feet
+    public float shoulderHeight = 1.55f;    // camera height above the hero's feet
     [Range(0f, 1f)] public float shoulderLookToEnemies = 0.55f; // 0 = look at the hero, 1 = look at the enemies
     public float shoulderLookSide = 1.2f;  // aim a little right of the hero-enemy line, leaving the right side for the menu
-    public float shoulderLookHeight = 0.6f;
+    public float shoulderLookHeight = 0.45f;
     public float shoulderGlideTime = 0.45f;
     public float shoulderSwayAmount = 0.18f;
     public float shoulderSwaySpeed = 0.35f;

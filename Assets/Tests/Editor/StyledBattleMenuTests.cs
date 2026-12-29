@@ -49,6 +49,7 @@ public class StyledBattleMenuTests
         created.Clear();
         BattleManager.Instance = null;
         BattleData.isFinalBoss = false;
+        EnemyIndicator.hideAll = false;
     }
 
     // ---------- helpers ----------
@@ -404,6 +405,157 @@ public class StyledBattleMenuTests
         ui.ShowForHero(Hero("Malzino", 20, doubleSlash));
 
         Assert.IsFalse(oldPanel.activeSelf);
+    }
+
+    // ---------- target arrow ----------
+
+    [Test]
+    public void Arrow_PointsAtTheHighlightedEnemy_AndGoesAwayOnBack()
+    {
+        var hero = Hero("Malzino");
+        var slimeA = Enemy("Slime");
+        var slimeB = Enemy("Slime");
+        menu.ShowForHero(hero);
+        Assert.IsNull(menu.ArrowTarget, "no arrow on the command list");
+
+        menu.Pick(IndexOf("ATTACK"));
+        Assert.AreSame(slimeA, menu.ArrowTarget, "first enemy highlighted");
+
+        menu.Select(IndexOf("SLIME B"));
+        Assert.AreSame(slimeB, menu.ArrowTarget);
+
+        menu.Select(IndexOf("BACK"));
+        Assert.IsNull(menu.ArrowTarget, "no arrow while BACK is highlighted");
+
+        menu.Select(IndexOf("SLIME A"));
+        menu.Back();
+        Assert.IsNull(menu.ArrowTarget);
+    }
+
+    [Test]
+    public void Arrow_PointsAtTheAlly_WhenHealing()
+    {
+        var malzino = Hero("Malzino", 20, heal);
+        var slimeKiller = Hero("SlimeKiller");
+        menu.ShowForHero(malzino);
+
+        menu.Pick(IndexOf("ABILITIES"));
+        menu.Pick(IndexOf("HEAL"));
+        menu.Select(IndexOf("SLIMEKILLER"));
+
+        Assert.AreSame(slimeKiller, menu.ArrowTarget);
+    }
+
+    // ---------- going back to the previous hero ----------
+
+    BattleMenuUI WireBattle()
+    {
+        var ui = Make<BattleMenuUI>("BattleMenuUI");
+        ui.attackAction = attack;
+        ui.defendAction = defend;
+        bm.battleMenuUI = ui;
+        return ui;
+    }
+
+    [Test]
+    public void FirstHero_HasNoOneToGoBackTo()
+    {
+        var ui = WireBattle();
+        var malzino = Hero("Malzino");
+        Hero("SlimeKiller");
+        Enemy("Slime");
+
+        ui.ShowForHero(malzino);
+        Assert.AreEqual("ENTER  SELECT", ui.StyledMenu.HintText);
+
+        ui.StyledMenu.Back();
+        Assert.AreSame(malzino, ui.StyledMenu.ActiveHero, "still Malzino's turn");
+    }
+
+    [Test]
+    public void SecondHero_CanGoBack_AndUndoMalzinosDefend()
+    {
+        var ui = WireBattle();
+        var malzino = Hero("Malzino");
+        var slimeKiller = Hero("SlimeKiller");
+        Enemy("Slime");
+        ui.ShowForHero(malzino);
+
+        bm.OnActionConfirmed(defend, null);      // Malzino defends, now SlimeKiller's turn
+        Assert.IsTrue(malzino.isDefending);
+        Assert.AreSame(slimeKiller, ui.StyledMenu.ActiveHero);
+        Assert.AreEqual("ENTER  SELECT      ESC  BACK TO MALZINO", ui.StyledMenu.HintText);
+
+        ui.StyledMenu.Back();                    // Esc on SlimeKiller's command list
+
+        Assert.AreSame(malzino, ui.StyledMenu.ActiveHero, "Malzino chooses again");
+        Assert.IsFalse(malzino.isDefending, "his Defend was undone");
+        Assert.AreEqual(0, bm.PlannedActionCount);
+        Assert.AreEqual(StyledBattleMenu.Mode.Commands, ui.StyledMenu.CurrentMode);
+    }
+
+    [Test]
+    public void GoingBack_WorksAcrossABiggerParty_AndSkipsFallenHeroes()
+    {
+        var ui = WireBattle();
+        var first = Hero("Malzino");
+        var fallen = Hero("SlimeKiller");
+        var third = Hero("Newcomer");
+        var fourth = Hero("Reserve");
+        fallen.currHP = 0;
+        var slime = Enemy("Slime");
+        ui.ShowForHero(first);
+
+        bm.OnActionConfirmed(attack, slime);     // Malzino -> skips fallen SlimeKiller -> Newcomer
+        Assert.AreSame(third, ui.StyledMenu.ActiveHero);
+        bm.OnActionConfirmed(defend, null);      // Newcomer -> Reserve
+        Assert.AreSame(fourth, ui.StyledMenu.ActiveHero);
+        Assert.AreEqual(2, bm.PlannedActionCount);
+
+        ui.StyledMenu.Back();
+        Assert.AreSame(third, ui.StyledMenu.ActiveHero);
+        Assert.AreEqual(1, bm.PlannedActionCount);
+
+        ui.StyledMenu.Back();
+        Assert.AreSame(first, ui.StyledMenu.ActiveHero, "jumps over the fallen hero");
+        Assert.AreEqual(0, bm.PlannedActionCount);
+    }
+
+    // ---------- battle messages ----------
+
+    [Test]
+    public void BattleMessages_ShowNumbersInGold()
+    {
+        string gold = ColorUtility.ToHtmlStringRGB(StyledBattleMenu.Gold);
+        Assert.AreEqual($"Malzino dealt <color=#{gold}>12</color> damage to Slime!",
+            StyledBattleLog.Highlight("Malzino dealt 12 damage to Slime!"));
+        Assert.AreEqual("Slime draws near!", StyledBattleLog.Highlight("Slime draws near!"));
+    }
+
+    [Test]
+    public void BattleMessages_ShowAndHideOnTheRibbon()
+    {
+        var log = StyledBattleLog.Get();
+        created.Add(log.gameObject);
+        Assert.AreSame(log, StyledBattleLog.Get(), "one ribbon per scene");
+
+        log.Show("Slime draws near!");
+        Assert.IsTrue(log.IsShowing);
+        Assert.AreEqual("Slime draws near!", log.CurrentText);
+
+        log.Hide();
+        Assert.IsFalse(log.IsShowing);
+    }
+
+    [Test]
+    public void NewMenu_TurnsOffTheOld3DMarkersAndNames()
+    {
+        var ui = WireBattle();
+        EnemyIndicator.hideAll = false;
+
+        ui.ShowForHero(Hero("Malzino"));
+
+        Assert.IsTrue(EnemyIndicator.hideAll);
     }
 
     // ---------- hooked into the existing battle menu ----------

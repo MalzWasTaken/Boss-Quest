@@ -3,6 +3,9 @@ using TMPro;
 
 public class EnemyIndicator : MonoBehaviour
 {
+    // The new battle menu points at targets with its own arrow, so it switches these off
+    public static bool hideAll = false;
+
     public GameObject diamondIndicator;
     public GameObject nameCanvas;        // the whole world space canvas
     public TMP_Text nameLabel;
@@ -22,6 +25,13 @@ public class EnemyIndicator : MonoBehaviour
 
     void Update()
     {
+        if (hideAll)
+        {
+            if (diamondIndicator != null && diamondIndicator.activeSelf) diamondIndicator.SetActive(false);
+            if (nameCanvas != null && nameCanvas.activeSelf) nameCanvas.SetActive(false);
+            return;
+        }
+
         // Bob and spin diamond
         if (diamondIndicator.activeSelf)
         {
@@ -42,6 +52,7 @@ public class EnemyIndicator : MonoBehaviour
 
     public void ShowIndicator()
     {
+        if (hideAll) return;
         diamondIndicator.SetActive(true);
         nameCanvas.SetActive(true);
     }
@@ -52,7 +63,7 @@ public class EnemyIndicator : MonoBehaviour
         nameCanvas.SetActive(false);
     }
 
-    public void ShowNameOnly() => nameCanvas.SetActive(true);
+    public void ShowNameOnly() { if (!hideAll) nameCanvas.SetActive(true); }
     public void HideNameOnly() => nameCanvas.SetActive(false);
 
     public void SetName(string name)

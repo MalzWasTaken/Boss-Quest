@@ -74,6 +74,7 @@ public class BattleMenuUI : MonoBehaviour
             styledMenu.attackAction = attackAction;
             styledMenu.defendAction = defendAction;
             styledMenu.onRun = OnRunPressed;
+            EnemyIndicator.hideAll = true;
         }
         // the old panels and the big status box make way for the new menu and party cards
         SetState(MenuState.Inactive);
@@ -82,6 +83,11 @@ public class BattleMenuUI : MonoBehaviour
         BattleCameraController.Instance?.FocusPlanning(hero);
         if (statusText != null) statusText.text = "";
         styledMenu.ShowForHero(hero);
+    }
+
+    void Awake()
+    {
+        EnemyIndicator.hideAll = useStyledMenu;   // no floating names or 3D diamonds with the new menu
     }
 
     void OnDestroy()

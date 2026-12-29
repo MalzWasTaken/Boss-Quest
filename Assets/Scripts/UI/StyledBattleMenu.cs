@@ -47,6 +47,8 @@ public class StyledBattleMenu : MonoBehaviour
     public BattleAction defendAction;
     public Action<BattleAction, Combatant> onConfirm;   // default: BattleManager.OnActionConfirmed
     public Action onRun;
+    public Func<bool> onBackToPreviousHero;              // default: BattleManager.GoBackToPreviousHero
+    public Func<BaseHero> previousHero;                   // default: BattleManager.PreviousPlanningHero
 
     // ---------- state (public getters are used by tests) ----------
     public bool IsOpen { get; private set; }
@@ -70,6 +72,10 @@ public class StyledBattleMenu : MonoBehaviour
     RectTransform stage, menuRoot, panel, rowsRoot, headerTab, descriptionBox, partyRoot;
     UIPolygon triangle, triangleShadow, spark, headerBg;
     TextMeshProUGUI headerText, descriptionText, hintText;
+    RectTransform targetArrow;
+    Combatant arrowTarget;
+    public Combatant ArrowTarget => arrowTarget;      // who the down-arrow is over (tests)
+    public string HintText => hintText != null ? hintText.text : "";
     readonly List<PartyCard> cards = new List<PartyCard>();
 
     class Row
@@ -166,7 +172,21 @@ public class StyledBattleMenu : MonoBehaviour
         hintText = NewText("Hint", menuRoot, StageW - 40 - 420, StageH - 30 - 24, 420, 24, BattleMenuFonts.BarlowBold, 17,
                            new Color(Bone.r, Bone.g, Bone.b, 0.8f), TextAlignmentOptions.MidlineRight);
         hintText.characterSpacing = 6;
-        hintText.text = "ENTER  SELECT      ESC  BACK";
+        hintText.raycastTarget = true;
+        var hintButton = hintText.gameObject.AddComponent<Button>();
+        hintButton.transition = Selectable.Transition.None;
+        hintButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        hintButton.onClick.AddListener(Back);
+
+        // bobbing arrow pointing down at the highlighted target
+        targetArrow = NewRect("TargetArrow", menuRoot);
+        Place(targetArrow, 0, 0, 44, 52);
+        targetArrow.pivot = new Vector2(0.5f, 0f);   // the arrow's point sits on the target
+        var arrowShape = new[] { V(0.22f, 0), V(0.78f, 0), V(0.78f, 0.45f), V(1, 0.45f), V(0.5f, 1), V(0, 0.45f), V(0.22f, 0.45f) };
+        NewPolygon("ArrowShadow", targetArrow, 5, 5, 44, 52, Ink).SetNormalizedPoints(arrowShape);
+        NewPolygon("ArrowOutline", targetArrow, -3, -3, 50, 58, Ink).SetNormalizedPoints(arrowShape);
+        NewPolygon("Arrow", targetArrow, 0, 0, 44, 52, Gold).SetNormalizedPoints(arrowShape);
+        targetArrow.gameObject.SetActive(false);
 
         menuRoot.gameObject.SetActive(false);
     }
@@ -191,7 +211,7 @@ public class StyledBattleMenu : MonoBehaviour
     public void Hide()
     {
         IsOpen = false;
-        ResetEnemyIndicators();
+        SetArrowTarget(null);
         if (menuRoot != null) menuRoot.gameObject.SetActive(false);
         if (EventSystem.current != null && rows.Any(r => r.go == EventSystem.current.currentSelectedGameObject))
             EventSystem.current.SetSelectedGameObject(null);
@@ -220,12 +240,19 @@ public class StyledBattleMenu : MonoBehaviour
         if (!IsOpen) return;
         switch (CurrentMode)
         {
+            case Mode.Commands:
+                // change your mind about the previous hero's action
+                if (PreviousHero() == null) return;
+                SetArrowTarget(null);
+                var goBack = onBackToPreviousHero ?? (() => BattleManager.Instance != null && BattleManager.Instance.GoBackToPreviousHero());
+                goBack();
+                break;
             case Mode.Abilities:
                 OpenMode(Mode.Commands, Remembered(Mode.Commands));
                 break;
             case Mode.Enemies:
             case Mode.Allies:
-                ResetEnemyIndicators();
+                SetArrowTarget(null);
                 OpenMode(targetReturnMode, Remembered(targetReturnMode));
                 break;
         }
@@ -238,6 +265,7 @@ public class StyledBattleMenu : MonoBehaviour
         lastIndex[CurrentMode] = index;
         for (int i = 0; i < rows.Count; i++) StyleRow(rows[i], entries[i], i == index);
         if (descriptionText != null) descriptionText.text = entries[index].description;
+        SetArrowTarget(null);
         entries[index].onHover?.Invoke();
 
         var es = EventSystem.current;
@@ -263,6 +291,7 @@ public class StyledBattleMenu : MonoBehaviour
         SetHeader(mode == Mode.Commands ? hero.combatantName.ToUpper()
                 : mode == Mode.Abilities ? "ABILITIES" : "TARGET");
         BuildRows();
+        UpdateHint();
         Select(Mathf.Clamp(selectIndex, 0, entries.Count - 1));
     }
 
@@ -335,7 +364,7 @@ public class StyledBattleMenu : MonoBehaviour
             {
                 label = labels[i],
                 description = $"Use {pending?.actionName ?? "it"} on {enemy.combatantName}.",
-                onHover = () => FocusEnemy(enemy),
+                onHover = () => SetArrowTarget(enemy),
                 onPick = () => Confirm(pending, enemy)
             });
         }
@@ -353,6 +382,7 @@ public class StyledBattleMenu : MonoBehaviour
                 label = ally.combatantName.ToUpper(),
                 cost = $"{(int)ally.currHP}/{(int)ally.maxHP}",
                 description = $"Use {pending?.actionName ?? "it"} on {ally.combatantName}.",
+                onHover = () => SetArrowTarget(target),
                 onPick = () => Confirm(pending, target)
             });
         }
@@ -397,17 +427,63 @@ public class StyledBattleMenu : MonoBehaviour
 
     int Remembered(Mode mode) => lastIndex.TryGetValue(mode, out int i) ? i : 0;
 
-    void FocusEnemy(BaseEnemy enemy)
+    BaseHero PreviousHero() =>
+        previousHero != null ? previousHero() : BattleManager.Instance?.PreviousPlanningHero();
+
+    void UpdateHint()
     {
-        ResetEnemyIndicators();
-        enemy.GetComponent<EnemyIndicator>()?.ShowIndicator();
+        if (hintText == null) return;
+        if (CurrentMode == Mode.Commands)
+        {
+            var prev = PreviousHero();
+            hintText.text = prev != null ? $"ENTER  SELECT      ESC  BACK TO {prev.combatantName.ToUpper()}" : "ENTER  SELECT";
+        }
+        else hintText.text = "ENTER  SELECT      ESC  BACK";
     }
 
-    void ResetEnemyIndicators()
+    void SetArrowTarget(Combatant target)
     {
-        if (BattleManager.Instance == null) return;
-        foreach (var e in BattleManager.Instance.enemies)
-            if (e != null) e.GetComponent<EnemyIndicator>()?.HideIndicator();
+        arrowTarget = target;
+        if (targetArrow != null) targetArrow.gameObject.SetActive(target != null);
+        if (target != null) UpdateArrow();
+    }
+
+    void UpdateArrow()
+    {
+        if (arrowTarget == null || targetArrow == null) return;
+        var cam = Camera.main;
+        if (cam == null || !TryWorldToStage(cam, TopOf(arrowTarget) + Vector3.up * 0.25f, out Vector2 p))
+        {
+            targetArrow.gameObject.SetActive(false);
+            return;
+        }
+        targetArrow.gameObject.SetActive(true);
+        float bob = Application.isPlaying ? Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4f)) * 10f : 0f;
+        targetArrow.anchoredPosition = new Vector2(p.x, -(p.y - bob));
+    }
+
+    readonly Dictionary<Combatant, Renderer[]> boundsCache = new Dictionary<Combatant, Renderer[]>();
+
+    Vector3 TopOf(Combatant c)
+    {
+        if (!boundsCache.TryGetValue(c, out var renderers) || renderers == null)
+            boundsCache[c] = renderers = c.GetComponentsInChildren<Renderer>()
+                .Where(r => !(r is ParticleSystemRenderer) && r.GetComponentInParent<Canvas>() == null).ToArray();
+        if (renderers.Length == 0) return c.transform.position + Vector3.up * 1.5f;
+        Bounds b = renderers[0].bounds;
+        foreach (var r in renderers) b.Encapsulate(r.bounds);
+        return new Vector3(b.center.x, b.max.y, b.center.z);
+    }
+
+    // World point -> stage pixels (top-left origin, y down)
+    bool TryWorldToStage(Camera cam, Vector3 world, out Vector2 stagePoint)
+    {
+        stagePoint = default;
+        Vector3 screen = cam.WorldToScreenPoint(world);
+        if (screen.z <= 0f) return false;   // behind the camera
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out Vector2 local)) return false;
+        stagePoint = new Vector2(local.x + StageW / 2f, StageH / 2f - local.y);
+        return true;
     }
 
     // =====================================================================
@@ -522,6 +598,7 @@ public class StyledBattleMenu : MonoBehaviour
         float target = RowCentreY(SelectedIndex);
         baseY = Mathf.Lerp(baseY, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 16f));
         UpdateTriangle();
+        UpdateArrow();
     }
 
     void UpdateTriangle()
@@ -559,12 +636,7 @@ public class StyledBattleMenu : MonoBehaviour
     {
         stagePoint = default;
         var cam = Camera.main;
-        if (hero == null || cam == null) return false;
-        Vector3 screen = cam.WorldToScreenPoint(TorsoPosition(hero));
-        if (screen.z <= 0f) return false;   // behind the camera
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out Vector2 local)) return false;
-        stagePoint = new Vector2(local.x + StageW / 2f, StageH / 2f - local.y);
-        return true;
+        return hero != null && cam != null && TryWorldToStage(cam, TorsoPosition(hero), out stagePoint);
     }
 
     readonly Dictionary<BaseHero, Renderer[]> rendererCache = new Dictionary<BaseHero, Renderer[]>();

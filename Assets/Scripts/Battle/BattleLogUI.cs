@@ -10,6 +10,8 @@ public class BattleLogUI : MonoBehaviour
     public GameObject logPanel;
     public TMP_Text logText;
     public float messageDisplayTime = 1.2f;
+    [Tooltip("On: messages show as the new slanted ribbon at the top of the screen. Off: the original log box.")]
+    public bool useStyledLog = true;
 
     private Queue<string> messageQueue = new Queue<string>();
     private bool isDisplaying = false;
@@ -30,15 +32,19 @@ public class BattleLogUI : MonoBehaviour
     IEnumerator DisplayMessages()
     {
         isDisplaying = true;
-        logPanel.SetActive(true);
+        StyledBattleLog styled = useStyledLog ? StyledBattleLog.Get() : null;
+        if (styled == null) logPanel.SetActive(true);
 
         while (messageQueue.Count > 0)
         {
-            logText.text = messageQueue.Dequeue();
+            string message = messageQueue.Dequeue();
+            if (styled != null) styled.Show(message);
+            else logText.text = message;
             yield return new WaitForSeconds(messageDisplayTime);
         }
 
-        logPanel.SetActive(false);
+        if (styled != null) styled.Hide();
+        else logPanel.SetActive(false);
         isDisplaying = false;
     }
 }

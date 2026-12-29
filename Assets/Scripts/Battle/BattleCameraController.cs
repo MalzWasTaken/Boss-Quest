@@ -28,6 +28,24 @@ public class BattleCameraController : MonoBehaviour
     public float driftSpeedX = 0.4f;    // cycles per second-ish (lower = slower)
     public float driftSpeedY = 0.25f;   // different from X so it doesn't loop obviously
 
+    [Header("Planning Camera (over the shoulder)")]
+    [Tooltip("While a hero picks their action, the camera sits behind their shoulder instead of orbiting.")]
+    public bool useShoulderCamDuringPlanning = true;
+    public float shoulderBack = 3.6f;      // how far behind the hero
+    public float shoulderSide = 1.7f;      // how far to the hero's right (puts the hero on the left of the screen)
+    public float shoulderHeight = 2.1f;    // camera height above the hero's feet
+    [Range(0f, 1f)] public float shoulderLookToEnemies = 0.55f; // 0 = look at the hero, 1 = look at the enemies
+    public float shoulderLookSide = 1.2f;  // aim a little right of the hero-enemy line, leaving the right side for the menu
+    public float shoulderLookHeight = 0.6f;
+    public float shoulderGlideTime = 0.45f;
+    public float shoulderSwayAmount = 0.18f;
+    public float shoulderSwaySpeed = 0.35f;
+
+    private bool isPlanningShot = false;
+    private bool planningShotSettled = false;
+    private Vector3 planningPos;
+    private Vector3 planningLook;
+
     private Vector3 bossBasePosition;
     private Quaternion bossBaseRotation;
     private bool bossCamReady = false;
@@ -54,6 +72,12 @@ public class BattleCameraController : MonoBehaviour
         if (BattleData.isFinalBoss)
         {
             if(bossCamReady && !isFocusing) ApplyBossDrift();
+            return;
+        }
+
+        if (isPlanningShot)
+        {
+            if (planningShotSettled) ApplyPlanningSway();
             return;
         }
 
@@ -85,6 +109,7 @@ public class BattleCameraController : MonoBehaviour
     public void StartOrbiting()
     {
         if(BattleData.isFinalBoss) return;
+        isPlanningShot = false;
         isOrbiting = true;
     }
 
@@ -93,14 +118,87 @@ public class BattleCameraController : MonoBehaviour
         isOrbiting = false;
     }
 
+    // Over-the-shoulder shot of the hero who is choosing an action.
+    // Returns false (and leaves the camera alone) in the boss fight or when switched off.
+    public bool FocusPlanning(BaseHero hero)
+    {
+        if (BattleData.isFinalBoss || !useShoulderCamDuringPlanning || hero == null) return false;
+        if (!TryGetShoulderShot(hero, out Vector3 pos, out Vector3 look)) return false;
+
+        isOrbiting = false;
+        isFocusing = false;
+        isPlanningShot = true;
+        planningShotSettled = false;
+        planningPos = pos;
+        planningLook = look;
+        StopAllCoroutines();
+        StartCoroutine(GlideToPlanningShot(shoulderGlideTime));
+        return true;
+    }
+
+    // Where the camera goes for a hero's planning shot
+    public bool TryGetShoulderShot(BaseHero hero, out Vector3 camPos, out Vector3 lookAt)
+    {
+        camPos = lookAt = Vector3.zero;
+        if (hero == null || BattleManager.Instance == null) return false;
+
+        Vector3 enemyCentre = Vector3.zero;
+        int count = 0;
+        foreach (var e in BattleManager.Instance.enemies)
+            if (e != null && e.IsAlive) { enemyCentre += e.transform.position; count++; }
+        if (count == 0) return false;
+        enemyCentre /= count;
+
+        Vector3 heroPos = hero.transform.position;
+        Vector3 toEnemies = enemyCentre - heroPos;
+        toEnemies.y = 0f;
+        if (toEnemies.sqrMagnitude < 0.0001f) return false;
+        Vector3 forward = toEnemies.normalized;
+        Vector3 right = Vector3.Cross(Vector3.up, forward);   // the hero's right, facing the enemies
+
+        camPos = heroPos - forward * shoulderBack + right * shoulderSide + Vector3.up * shoulderHeight;
+        lookAt = Vector3.Lerp(heroPos, enemyCentre, shoulderLookToEnemies)
+               + right * shoulderLookSide + Vector3.up * shoulderLookHeight;
+        return true;
+    }
+
+    IEnumerator GlideToPlanningShot(float duration)
+    {
+        Vector3 startPos = transform.position;
+        Quaternion startRot = transform.rotation;
+        Quaternion endRot = Quaternion.LookRotation(planningLook - planningPos, Vector3.up);
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / duration);
+            transform.position = Vector3.Lerp(startPos, planningPos, k);
+            transform.rotation = Quaternion.Slerp(startRot, endRot, k);
+            yield return null;
+        }
+        transform.position = planningPos;
+        transform.rotation = endRot;
+        planningShotSettled = true;
+    }
+
+    // A slow handheld-style drift while the hero decides, so the shot isn't dead still
+    void ApplyPlanningSway()
+    {
+        Vector3 right = transform.right, up = transform.up;
+        float x = Mathf.Sin(Time.time * shoulderSwaySpeed * Mathf.PI * 2f) * shoulderSwayAmount;
+        float y = Mathf.Sin(Time.time * shoulderSwaySpeed * 0.7f * Mathf.PI * 2f) * shoulderSwayAmount * 0.5f;
+        transform.position = planningPos + right * x + up * y;
+        transform.LookAt(planningLook);
+    }
+
     public void EndFocus()
     {
+        isPlanningShot = false;
         isFocusing = false;
         if(BattleData.isFinalBoss) SetupBossCamera();
     }
 
     public void FocusOn(Combatant attacker, Combatant target, bool introShot = false)
     {
+        isPlanningShot = false;
         if (BattleData.isFinalBoss)
         {
             isFocusing = true;
@@ -134,6 +232,7 @@ public class BattleCameraController : MonoBehaviour
 
     public void FocusOnDefeatedBoss()
     {
+        isPlanningShot = false;
         isFocusing = true; // pause any drift
         StopAllCoroutines();
         StartCoroutine(DefeatedBossRoutine());
@@ -189,6 +288,7 @@ public class BattleCameraController : MonoBehaviour
 
     public void FocusIntro(Combatant enemy)
     {
+        isPlanningShot = false;
         if (BattleData.isFinalBoss) return;
         isOrbiting = false;
         isFocusing = true;
@@ -217,6 +317,7 @@ public class BattleCameraController : MonoBehaviour
     }
     public void FocusOnHeal(Combatant target)
     {
+        isPlanningShot = false;
         if (BattleData.isFinalBoss)
         {
             isFocusing = true;

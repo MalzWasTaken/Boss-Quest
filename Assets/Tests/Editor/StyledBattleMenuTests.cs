@@ -347,6 +347,65 @@ public class StyledBattleMenuTests
         Assert.AreEqual(520f * Mathf.Sin(6f * Mathf.Deg2Rad), topLeft.y - topRight.y, 0.5f);
     }
 
+    // ---------- planning camera ----------
+
+    [Test]
+    public void ShoulderShot_SitsBehindAndRightOfTheHero_LookingTowardTheEnemies()
+    {
+        var cam = Make<BattleCameraController>("Camera");
+        var hero = Hero("Malzino");
+        hero.transform.position = Vector3.zero;
+        Enemy("Slime").transform.position = new Vector3(0, 0, 10);   // enemies straight ahead (+z)
+
+        Assert.IsTrue(cam.TryGetShoulderShot(hero, out Vector3 pos, out Vector3 look));
+
+        Assert.Less(pos.z, 0f, "behind the hero");
+        Assert.Greater(pos.x, 0f, "off the hero's right shoulder, so the hero shows on the left of the screen");
+        Assert.Greater(pos.y, 1f, "above the ground");
+        Assert.That(look.z, Is.InRange(1f, 10f), "aimed between the hero and the enemies");
+    }
+
+    [Test]
+    public void ShoulderShot_IgnoresDeadEnemies_AndNeedsALivingOne()
+    {
+        var cam = Make<BattleCameraController>("Camera");
+        var hero = Hero("Malzino");
+        Enemy("Slime", hp: 0).transform.position = new Vector3(0, 0, 10);
+
+        Assert.IsFalse(cam.TryGetShoulderShot(hero, out _, out _));
+
+        Enemy("Wolf").transform.position = new Vector3(10, 0, 0);   // the only living enemy is to the +x side
+        Assert.IsTrue(cam.TryGetShoulderShot(hero, out Vector3 pos, out _));
+        Assert.Less(pos.x, 0f, "now behind the hero relative to the wolf");
+    }
+
+    [Test]
+    public void ShoulderShot_IsSkippedInTheBossFight()
+    {
+        BattleData.isFinalBoss = true;
+        var cam = Make<BattleCameraController>("Camera");
+        var hero = Hero("Malzino");
+        Enemy("Wrecktrix").transform.position = new Vector3(0, 0, 10);
+        cam.transform.position = new Vector3(5, 5, 5);
+
+        Assert.IsFalse(cam.FocusPlanning(hero));
+        Assert.AreEqual(new Vector3(5, 5, 5), cam.transform.position, "the boss camera is left alone");
+    }
+
+    [Test]
+    public void BattleMenuUI_HidesTheOldHeroPanel_EvenWhenItIsNotWiredUp()
+    {
+        var ui = Make<BattleMenuUI>("BattleMenuUI");
+        var oldPanel = new GameObject("HeroPanel"); created.Add(oldPanel);
+        ui.attackAction = attack;
+        ui.defendAction = defend;
+        ui.heroStatusPanel = null;   // like the real scenes
+
+        ui.ShowForHero(Hero("Malzino", 20, doubleSlash));
+
+        Assert.IsFalse(oldPanel.activeSelf);
+    }
+
     // ---------- hooked into the existing battle menu ----------
 
     [Test]

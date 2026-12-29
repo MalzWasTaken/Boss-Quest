@@ -560,7 +560,7 @@ public class StyledBattleMenu : MonoBehaviour
         stagePoint = default;
         var cam = Camera.main;
         if (hero == null || cam == null) return false;
-        Vector3 screen = cam.WorldToScreenPoint(HeadPosition(hero));
+        Vector3 screen = cam.WorldToScreenPoint(TorsoPosition(hero));
         if (screen.z <= 0f) return false;   // behind the camera
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out Vector2 local)) return false;
         stagePoint = new Vector2(local.x + StageW / 2f, StageH / 2f - local.y);
@@ -569,20 +569,23 @@ public class StyledBattleMenu : MonoBehaviour
 
     readonly Dictionary<BaseHero, Renderer[]> rendererCache = new Dictionary<BaseHero, Renderer[]>();
 
-    Vector3 HeadPosition(BaseHero h)
+    // Where the triangle's tip attaches: the middle of the hero's chest
+    Vector3 TorsoPosition(BaseHero h)
     {
         var anim = h.GetComponentInChildren<Animator>();
         if (anim != null && anim.isHuman)
         {
-            var head = anim.GetBoneTransform(HumanBodyBones.Head);
-            if (head != null) return head.position + Vector3.up * 0.15f;
+            var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest)
+                     ?? anim.GetBoneTransform(HumanBodyBones.Chest)
+                     ?? anim.GetBoneTransform(HumanBodyBones.Spine);
+            if (chest != null) return chest.position;
         }
         if (!rendererCache.TryGetValue(h, out var renderers) || renderers == null)
             rendererCache[h] = renderers = h.GetComponentsInChildren<Renderer>();
-        if (renderers.Length == 0) return h.transform.position + Vector3.up * 1.8f;
+        if (renderers.Length == 0) return h.transform.position + Vector3.up * 1.2f;
         Bounds b = renderers[0].bounds;
         foreach (var r in renderers) b.Encapsulate(r.bounds);
-        return new Vector3(b.center.x, b.max.y - b.size.y * 0.08f, b.center.z);
+        return new Vector3(b.center.x, b.min.y + b.size.y * 0.62f, b.center.z);   // about chest height
     }
 
     void BuildPartyCardsIfNeeded()

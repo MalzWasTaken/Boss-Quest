@@ -77,7 +77,9 @@ public class BattleMenuUI : MonoBehaviour
         }
         // the old panels and the big status box make way for the new menu and party cards
         SetState(MenuState.Inactive);
+        if (heroStatusPanel == null) heroStatusPanel = GameObject.Find("HeroPanel"); // not wired in the scenes
         if (heroStatusPanel != null) heroStatusPanel.SetActive(false);
+        BattleCameraController.Instance?.FocusPlanning(hero);
         if (statusText != null) statusText.text = "";
         styledMenu.ShowForHero(hero);
     }

@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Defend
   m_EditorClassIdentifier: Assembly-CSharp::DefendAction
   actionName: Defend
+  description: Brace yourself. Take half damage until your next turn.
   mpCost: 0
   targetsAllies: 0
   isAttack: 0

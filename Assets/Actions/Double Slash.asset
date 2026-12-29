@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Double Slash
   m_EditorClassIdentifier: Assembly-CSharp::DoubleSlash
   actionName: Double Slash
+  description: Two quick slashes at one enemy.
   mpCost: 4
   targetsAllies: 0
   isAttack: 1

@@ -1,0 +1,785 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+// The "B2" battle menu: a slanted gold panel with a diagonal command stack, and a thin
+// triangle from the active hero's head to the selected row. Builds its own UI from code,
+// so no scene wiring is needed. BattleMenuUI creates it and hands it each hero's turn.
+//
+// Layout numbers are in "stage" pixels: a 1280x720 area, (0,0) top-left, y down,
+// the same coordinates as the design mockup.
+public class StyledBattleMenu : MonoBehaviour
+{
+    // ---------- look ----------
+    public static readonly Color Gold = Hex("F5B82E");
+    public static readonly Color Ink = Hex("0D0B14");
+    public static readonly Color Bone = Hex("F5F0E6");
+    public static readonly Color Mana = Hex("7DD3FC");
+    public static readonly Color LowHP = Hex("FF6B6B");
+
+    const float StageW = 1280f, StageH = 720f;
+    static readonly Vector2 PanelPos = new Vector2(690, 196);
+    static readonly Vector2 PanelSize = new Vector2(520, 330);
+    const float PanelTilt = 6f;            // degrees, leaning up to the right
+    const float PanelSlant = 0.09f;        // left edge leans in by 9% of the width at the top
+    const float RowTop = 34f;
+    const float TriangleHalfWidth = 24f;   // half the width of the triangle where it meets the panel
+
+    public enum Mode { Commands, Abilities, Enemies, Allies }
+
+    public class Entry
+    {
+        public string label;
+        public string cost = "";
+        public string description = "";
+        public bool enabled = true;
+        public Action onPick;
+        public Action onHover;
+    }
+
+    // ---------- set by BattleMenuUI ----------
+    public BattleAction attackAction;
+    public BattleAction defendAction;
+    public Action<BattleAction, Combatant> onConfirm;   // default: BattleManager.OnActionConfirmed
+    public Action onRun;
+
+    // ---------- state (public getters are used by tests) ----------
+    public bool IsOpen { get; private set; }
+    public Mode CurrentMode { get; private set; }
+    public IReadOnlyList<Entry> Entries => entries;
+    public int SelectedIndex { get; private set; }
+    public string HeaderText => headerText != null ? headerText.text : "";
+    public string DescriptionText => descriptionText != null ? descriptionText.text : "";
+    public BaseHero ActiveHero => hero;
+
+    BaseHero hero;
+    BattleAction pending;
+    Mode targetReturnMode;
+    readonly List<Entry> entries = new List<Entry>();
+    readonly List<Row> rows = new List<Row>();
+    readonly Dictionary<Mode, int> lastIndex = new Dictionary<Mode, int>();
+    float baseY;                            // where the triangle meets the panel (panel-local y), eased
+    float rowStep = 66f, rowHeight = 64f, rowFont = 46f;
+
+    // ---------- UI objects ----------
+    RectTransform stage, menuRoot, panel, rowsRoot, headerTab, descriptionBox, partyRoot;
+    UIPolygon triangle, triangleShadow, spark, headerBg;
+    TextMeshProUGUI headerText, descriptionText, hintText;
+    readonly List<PartyCard> cards = new List<PartyCard>();
+
+    class Row
+    {
+        public GameObject go;
+        public RectTransform rt;
+        public Button button;
+        public UIPolygon bar, glow, cursor;
+        public TextMeshProUGUI label, cost;
+        public CanvasGroup group;
+    }
+
+    class PartyCard
+    {
+        public BaseHero hero;
+        public UIPolygon stripe, hpFill, mpFill;
+        public RectTransform hpRect, mpRect;
+        public TextMeshProUGUI name, numbers;
+        public float barWidth;
+    }
+
+    // =====================================================================
+    // Creation
+    // =====================================================================
+
+    public static StyledBattleMenu Create()
+    {
+        var go = new GameObject("StyledBattleMenu", typeof(RectTransform));
+        var canvas = go.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = -1;   // under the old BattleCanvas: fades, battle log and result screens draw on top
+        var scaler = go.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(StageW, StageH);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // whole stage always fits on screen
+        go.AddComponent<GraphicRaycaster>();
+
+        var menu = go.AddComponent<StyledBattleMenu>();
+        menu.Build();
+        return menu;
+    }
+
+    void Build()
+    {
+        stage = NewRect("Stage", (RectTransform)transform);
+        stage.anchorMin = stage.anchorMax = new Vector2(0.5f, 0.5f);
+        stage.pivot = new Vector2(0.5f, 0.5f);
+        stage.sizeDelta = new Vector2(StageW, StageH);
+        stage.anchoredPosition = Vector2.zero;
+
+        // party cards stay up all battle; everything under menuRoot only shows on a hero's turn
+        partyRoot = NewRect("Party", stage);
+        Place(partyRoot, 0, 0, StageW, StageH);
+        menuRoot = NewRect("Menu", stage);
+        Place(menuRoot, 0, 0, StageW, StageH);
+
+        // triangle from the hero to the panel (drawn under the panel)
+        triangleShadow = NewPolygon("TriangleShadow", menuRoot, 0, 0, StageW, StageH, Ink);
+        triangle = NewPolygon("Triangle", menuRoot, 0, 0, StageW, StageH, Gold);
+        spark = NewPolygon("Spark", menuRoot, 0, 0, 46, 46, Bone);
+        spark.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        spark.SetNormalizedPoints(V(0.5f, 0), V(0.6f, 0.4f), V(1, 0.5f), V(0.6f, 0.6f),
+                                  V(0.5f, 1), V(0.4f, 0.6f), V(0, 0.5f), V(0.4f, 0.4f));
+
+        // the slanted gold panel
+        panel = NewRect("Panel", menuRoot);
+        Place(panel, PanelPos.x, PanelPos.y, PanelSize.x, PanelSize.y);
+        panel.pivot = new Vector2(0.5f, 0.5f);
+        panel.anchoredPosition = new Vector2(PanelPos.x + PanelSize.x / 2f, -(PanelPos.y + PanelSize.y / 2f));
+        panel.localEulerAngles = new Vector3(0, 0, PanelTilt);
+        var panelShape = new[] { V(PanelSlant, 0), V(1, 0), V(1 - PanelSlant, 1), V(0, 1) };
+        NewPolygon("PanelShadow", panel, 14, 14, PanelSize.x, PanelSize.y, Ink).SetNormalizedPoints(panelShape);
+        NewPolygon("PanelFill", panel, 0, 0, PanelSize.x, PanelSize.y, Gold).SetNormalizedPoints(panelShape);
+
+        rowsRoot = NewRect("Rows", panel);
+        Place(rowsRoot, 0, 0, PanelSize.x, PanelSize.y);
+
+        headerTab = NewRect("HeaderTab", panel);
+        Place(headerTab, 64, -20, 200, 40);
+        headerBg = NewPolygon("HeaderBg", headerTab, 0, 0, 200, 40, Ink);
+        headerText = NewText("HeaderText", headerTab, 0, 0, 200, 40, BattleMenuFonts.Anton, 30, Bone, TextAlignmentOptions.Center);
+        headerText.characterSpacing = 4;
+
+        // description strip under the panel
+        descriptionBox = NewRect("Description", menuRoot);
+        Place(descriptionBox, 700, 548, 500, 52);
+        descriptionBox.pivot = new Vector2(0.5f, 0.5f);
+        descriptionBox.anchoredPosition = new Vector2(700 + 250, -(548 + 26));
+        descriptionBox.localEulerAngles = new Vector3(0, 0, PanelTilt);
+        NewPolygon("DescriptionBg", descriptionBox, 0, 0, 500, 52, Ink).SetSkewedRect(14);
+        descriptionText = NewText("DescriptionText", descriptionBox, 24, 4, 452, 44, BattleMenuFonts.BarlowSemiBold, 20, Bone, TextAlignmentOptions.MidlineLeft);
+        descriptionText.textWrappingMode = TextWrappingModes.Normal;
+
+        hintText = NewText("Hint", menuRoot, StageW - 40 - 420, StageH - 30 - 24, 420, 24, BattleMenuFonts.BarlowBold, 17,
+                           new Color(Bone.r, Bone.g, Bone.b, 0.8f), TextAlignmentOptions.MidlineRight);
+        hintText.characterSpacing = 6;
+        hintText.text = "ENTER  SELECT      ESC  BACK";
+
+        menuRoot.gameObject.SetActive(false);
+    }
+
+    // =====================================================================
+    // Public flow
+    // =====================================================================
+
+    public void ShowForHero(BaseHero newHero)
+    {
+        hero = newHero;
+        lastIndex.Clear();
+        BuildPartyCardsIfNeeded();
+        stage.gameObject.SetActive(true);
+        menuRoot.gameObject.SetActive(true);
+        IsOpen = true;
+        OpenMode(Mode.Commands, 0);
+        baseY = RowCentreY(SelectedIndex);
+        if (Application.isPlaying) StartCoroutine(PopIn(panel, 0.24f));
+    }
+
+    public void Hide()
+    {
+        IsOpen = false;
+        ResetEnemyIndicators();
+        if (menuRoot != null) menuRoot.gameObject.SetActive(false);
+        if (EventSystem.current != null && rows.Any(r => r.go == EventSystem.current.currentSelectedGameObject))
+            EventSystem.current.SetSelectedGameObject(null);
+    }
+
+    // Battle over: hide the party cards too
+    public void HideEverything()
+    {
+        Hide();
+        if (stage != null) stage.gameObject.SetActive(false);
+    }
+
+    public bool PartyVisible => stage != null && stage.gameObject.activeInHierarchy && cards.Count > 0;
+
+    public void Pick(int index)
+    {
+        if (!IsOpen || index < 0 || index >= entries.Count) return;
+        Select(index);
+        var e = entries[index];
+        if (!e.enabled) return;
+        e.onPick?.Invoke();
+    }
+
+    public void Back()
+    {
+        if (!IsOpen) return;
+        switch (CurrentMode)
+        {
+            case Mode.Abilities:
+                OpenMode(Mode.Commands, Remembered(Mode.Commands));
+                break;
+            case Mode.Enemies:
+            case Mode.Allies:
+                ResetEnemyIndicators();
+                OpenMode(targetReturnMode, Remembered(targetReturnMode));
+                break;
+        }
+    }
+
+    public void Select(int index)
+    {
+        if (index < 0 || index >= entries.Count) return;
+        SelectedIndex = index;
+        lastIndex[CurrentMode] = index;
+        for (int i = 0; i < rows.Count; i++) StyleRow(rows[i], entries[i], i == index);
+        if (descriptionText != null) descriptionText.text = entries[index].description;
+        entries[index].onHover?.Invoke();
+
+        var es = EventSystem.current;
+        if (es != null && index < rows.Count && es.currentSelectedGameObject != rows[index].go)
+            es.SetSelectedGameObject(rows[index].go);
+    }
+
+    // =====================================================================
+    // The lists
+    // =====================================================================
+
+    void OpenMode(Mode mode, int selectIndex)
+    {
+        CurrentMode = mode;
+        entries.Clear();
+        switch (mode)
+        {
+            case Mode.Commands: BuildCommandEntries(); break;
+            case Mode.Abilities: BuildAbilityEntries(); break;
+            case Mode.Enemies: BuildEnemyEntries(); break;
+            case Mode.Allies: BuildAllyEntries(); break;
+        }
+        SetHeader(mode == Mode.Commands ? hero.combatantName.ToUpper()
+                : mode == Mode.Abilities ? "ABILITIES" : "TARGET");
+        BuildRows();
+        Select(Mathf.Clamp(selectIndex, 0, entries.Count - 1));
+    }
+
+    void BuildCommandEntries()
+    {
+        bool hasAbilities = hero.abilities != null && hero.abilities.Count > 0;
+        bool canRun = !BattleData.isFinalBoss;
+
+        entries.Add(new Entry
+        {
+            label = "ATTACK",
+            description = Describe(attackAction, "A basic strike on one enemy."),
+            onPick = () => { pending = attackAction; OpenTargets(Mode.Enemies, Mode.Commands); }
+        });
+        entries.Add(new Entry
+        {
+            label = "ABILITIES",
+            enabled = hasAbilities,
+            description = hasAbilities ? "Use a learned skill. Costs MP." : "No abilities learned yet.",
+            onPick = () => OpenMode(Mode.Abilities, 0)
+        });
+        entries.Add(new Entry
+        {
+            label = "DEFEND",
+            description = Describe(defendAction, "Halve the damage you take this turn."),
+            onPick = () => Confirm(defendAction, null)
+        });
+        entries.Add(new Entry
+        {
+            label = "RUN",
+            enabled = canRun,
+            description = canRun ? "Try to escape. Works about half the time." : "There is no escape from this fight.",
+            onPick = () => { Hide(); onRun?.Invoke(); }
+        });
+    }
+
+    void BuildAbilityEntries()
+    {
+        foreach (var ability in hero.abilities)
+        {
+            var a = ability;
+            bool affordable = hero.currMP >= a.mpCost;
+            string desc = Describe(a, a.targetsAllies ? "Support an ally." : "A special attack.");
+            entries.Add(new Entry
+            {
+                label = a.actionName.ToUpper(),
+                cost = a.mpCost > 0 ? $"{a.mpCost:0} MP" : "",
+                enabled = affordable,
+                description = affordable ? desc : $"Not enough MP. {desc}",
+                onPick = () =>
+                {
+                    pending = a;
+                    if (a is MultiHealAction) Confirm(a, hero);   // heals everyone: no target to pick
+                    else if (a.targetsAllies) OpenTargets(Mode.Allies, Mode.Abilities);
+                    else OpenTargets(Mode.Enemies, Mode.Abilities);
+                }
+            });
+        }
+        AddBackEntry("Return to your commands.");
+    }
+
+    void BuildEnemyEntries()
+    {
+        var living = BattleManager.Instance != null ? BattleManager.Instance.GetLivingEnemies() : new List<BaseEnemy>();
+        var labels = UniqueLabels(living.Select(e => e.combatantName).ToList());
+        for (int i = 0; i < living.Count; i++)
+        {
+            var enemy = living[i];
+            entries.Add(new Entry
+            {
+                label = labels[i],
+                description = $"Use {pending?.actionName ?? "it"} on {enemy.combatantName}.",
+                onHover = () => FocusEnemy(enemy),
+                onPick = () => Confirm(pending, enemy)
+            });
+        }
+        AddBackEntry("Choose something else.");
+    }
+
+    void BuildAllyEntries()
+    {
+        var living = BattleManager.Instance != null ? BattleManager.Instance.GetLivingHeroes() : new List<BaseHero>();
+        foreach (var ally in living)
+        {
+            var target = ally;
+            entries.Add(new Entry
+            {
+                label = ally.combatantName.ToUpper(),
+                cost = $"{(int)ally.currHP}/{(int)ally.maxHP}",
+                description = $"Use {pending?.actionName ?? "it"} on {ally.combatantName}.",
+                onPick = () => Confirm(pending, target)
+            });
+        }
+        AddBackEntry("Choose something else.");
+    }
+
+    void AddBackEntry(string description)
+    {
+        entries.Add(new Entry { label = "BACK", description = description, onPick = Back });
+    }
+
+    void OpenTargets(Mode targetMode, Mode returnTo)
+    {
+        targetReturnMode = returnTo;
+        OpenMode(targetMode, 0);
+    }
+
+    void Confirm(BattleAction action, Combatant target)
+    {
+        Hide();
+        var confirm = onConfirm ?? ((a, t) => BattleManager.Instance?.OnActionConfirmed(a, t));
+        confirm(action, target);
+    }
+
+    static string Describe(BattleAction action, string fallback) =>
+        action != null && !string.IsNullOrWhiteSpace(action.description) ? action.description : fallback;
+
+    // "Slime", "Slime" -> "SLIME A", "SLIME B"
+    static List<string> UniqueLabels(List<string> names)
+    {
+        var result = new List<string>();
+        var seen = new Dictionary<string, int>();
+        foreach (var n in names)
+        {
+            int total = names.Count(x => x == n);
+            seen.TryGetValue(n, out int k);
+            seen[n] = k + 1;
+            result.Add(total > 1 ? $"{n.ToUpper()} {(char)('A' + k)}" : n.ToUpper());
+        }
+        return result;
+    }
+
+    int Remembered(Mode mode) => lastIndex.TryGetValue(mode, out int i) ? i : 0;
+
+    void FocusEnemy(BaseEnemy enemy)
+    {
+        ResetEnemyIndicators();
+        enemy.GetComponent<EnemyIndicator>()?.ShowIndicator();
+    }
+
+    void ResetEnemyIndicators()
+    {
+        if (BattleManager.Instance == null) return;
+        foreach (var e in BattleManager.Instance.enemies)
+            if (e != null) e.GetComponent<EnemyIndicator>()?.HideIndicator();
+    }
+
+    // =====================================================================
+    // Rows
+    // =====================================================================
+
+    void BuildRows()
+    {
+        foreach (var r in rows) DestroyGameObject(r.go);
+        rows.Clear();
+
+        int n = entries.Count;
+        // shrink rows a little when a list is long, so it still fits the panel
+        rowStep = Mathf.Min(66f, (PanelSize.y - RowTop - 12f) / Mathf.Max(1, n));
+        rowHeight = rowStep - 2f;
+        rowFont = Mathf.Min(46f, rowHeight * 0.72f);
+        float indentStep = Mathf.Min(26f, 88f / Mathf.Max(1, n - 1));   // the stack never gets wider than a 4-row list
+        float width = CurrentMode == Mode.Commands ? 300f : 380f;
+
+        for (int i = 0; i < n; i++)
+        {
+            var e = entries[i];
+            var row = new Row();
+            row.rt = NewRect("Row " + e.label, rowsRoot);
+            row.go = row.rt.gameObject;
+            float indent = (n - 1 - i) * indentStep + 10f;   // diagonal stack, growing out toward the hero
+            Place(row.rt, 30f + indent, RowTop + i * rowStep, width, rowHeight);
+
+            var hit = row.go.AddComponent<Image>();
+            hit.color = new Color(0, 0, 0, 0);       // invisible, catches the mouse
+            row.button = row.go.AddComponent<Button>();
+            row.button.targetGraphic = hit;
+            row.button.transition = Selectable.Transition.None;
+            int index = i;
+            row.button.onClick.AddListener(() => Pick(index));
+            var events = row.go.AddComponent<StyledMenuRow>();
+            events.menu = this;
+            events.index = index;
+            row.group = row.go.AddComponent<CanvasGroup>();
+
+            row.glow = NewPolygon("Glow", row.rt, 6, 6, width, rowHeight - 10, Bone);
+            Place(row.glow.rectTransform, 6, 11, width, rowHeight - 10);
+            row.glow.SetSkewedRect(18);
+            row.bar = NewPolygon("Bar", row.rt, 0, 5, width, rowHeight - 10, Ink);
+            row.bar.SetSkewedRect(18);
+            row.cursor = NewPolygon("Cursor", row.rt, -24, rowHeight / 2f - 11, 18, 22, Ink);
+            row.cursor.SetNormalizedPoints(V(0, 0), V(1, 0.5f), V(0, 1));
+            row.label = NewText("Label", row.rt, 26, 0, width - 48, rowHeight, BattleMenuFonts.Anton, rowFont, Ink, TextAlignmentOptions.MidlineLeft);
+            row.label.text = e.label;
+            row.label.characterSpacing = 2;
+            row.cost = NewText("Cost", row.rt, 26, 0, width - 48, rowHeight, BattleMenuFonts.BarlowExtraBoldItalic, 22, Ink, TextAlignmentOptions.MidlineRight);
+            row.cost.text = e.cost;
+            foreach (var g in new Graphic[] { row.glow, row.bar, row.cursor, row.label, row.cost }) g.raycastTarget = false;
+
+            rows.Add(row);
+            if (Application.isPlaying) StartCoroutine(SlideIn(row, 0.06f + (n - 1 - i) * 0.045f));
+        }
+
+        // up/down (keyboard, d-pad) wraps around the list
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var nav = new Navigation { mode = Navigation.Mode.Explicit };
+            nav.selectOnUp = rows[(i - 1 + rows.Count) % rows.Count].button;
+            nav.selectOnDown = rows[(i + 1) % rows.Count].button;
+            rows[i].button.navigation = nav;
+        }
+    }
+
+    void StyleRow(Row row, Entry e, bool selected)
+    {
+        float alpha = e.enabled ? 1f : 0.4f;
+        row.bar.color = selected ? Ink : new Color(0, 0, 0, 0);
+        row.glow.color = selected ? Bone : new Color(0, 0, 0, 0);
+        row.cursor.color = selected ? Ink : new Color(0, 0, 0, 0);
+        Color text = selected ? Bone : Ink;
+        text.a = alpha;
+        row.label.color = text;
+        row.cost.color = text;
+    }
+
+    float RowCentreY(int index) => RowTop + index * rowStep + rowHeight / 2f;
+
+    void SetHeader(string text)
+    {
+        headerText.text = text;
+        float w = Mathf.Max(120f, headerText.GetPreferredValues(text).x + 44f);
+        Place(headerTab, 64, -20, w, 40);
+        Place(headerText.rectTransform, 0, 0, w, 40);
+        Place(headerBg.rectTransform, 0, 0, w, 40);
+        headerBg.SetSkewedRect(16);
+    }
+
+    // =====================================================================
+    // Every frame: selection, triangle, party cards
+    // =====================================================================
+
+    void Update()
+    {
+        UpdatePartyCards();
+        if (!IsOpen) return;
+
+        // keep in step with mouse / keyboard / controller selection
+        var es = EventSystem.current;
+        if (es != null)
+        {
+            int i = rows.FindIndex(r => r.go == es.currentSelectedGameObject);
+            if (i >= 0 && i != SelectedIndex) Select(i);
+            else if (i < 0 && SelectedIndex < rows.Count) es.SetSelectedGameObject(rows[SelectedIndex].go);
+        }
+
+        // ease the triangle's wide end toward the selected row
+        float target = RowCentreY(SelectedIndex);
+        baseY = Mathf.Lerp(baseY, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 16f));
+        UpdateTriangle();
+    }
+
+    void UpdateTriangle()
+    {
+        bool visible = TryGetHeroStagePoint(out Vector2 tip);
+        triangle.enabled = triangleShadow.enabled = spark.enabled = visible;
+        if (!visible) return;
+
+        (Vector2 a, Vector2 b) = TriangleBase(baseY);
+        triangle.SetPoints(tip, a, b);
+        var o = new Vector2(7, 7);
+        triangleShadow.SetPoints(tip + o, a + o, b + o);
+        spark.rectTransform.anchoredPosition = new Vector2(tip.x, -tip.y);
+    }
+
+    // The two corners where the triangle meets the panel, level with a row (stage pixels).
+    // They sit just inside the panel's left edge so the panel hides the seam.
+    public static (Vector2, Vector2) TriangleBase(float panelY)
+    {
+        float EdgeX(float y) => PanelSize.x * PanelSlant * (1f - y / PanelSize.y) + 28f;
+        float y1 = panelY - TriangleHalfWidth, y2 = panelY + TriangleHalfWidth;
+        return (PanelToStage(new Vector2(EdgeX(y1), y1)), PanelToStage(new Vector2(EdgeX(y2), y2)));
+    }
+
+    // A point inside the tilted panel -> stage pixels
+    public static Vector2 PanelToStage(Vector2 p)
+    {
+        float a = -PanelTilt * Mathf.Deg2Rad;   // tilted up to the right (y-down coordinates)
+        Vector2 c = PanelSize / 2f;
+        Vector2 d = p - c;
+        return PanelPos + c + new Vector2(d.x * Mathf.Cos(a) - d.y * Mathf.Sin(a), d.x * Mathf.Sin(a) + d.y * Mathf.Cos(a));
+    }
+
+    bool TryGetHeroStagePoint(out Vector2 stagePoint)
+    {
+        stagePoint = default;
+        var cam = Camera.main;
+        if (hero == null || cam == null) return false;
+        Vector3 screen = cam.WorldToScreenPoint(HeadPosition(hero));
+        if (screen.z <= 0f) return false;   // behind the camera
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out Vector2 local)) return false;
+        stagePoint = new Vector2(local.x + StageW / 2f, StageH / 2f - local.y);
+        return true;
+    }
+
+    readonly Dictionary<BaseHero, Renderer[]> rendererCache = new Dictionary<BaseHero, Renderer[]>();
+
+    Vector3 HeadPosition(BaseHero h)
+    {
+        var anim = h.GetComponentInChildren<Animator>();
+        if (anim != null && anim.isHuman)
+        {
+            var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            if (head != null) return head.position + Vector3.up * 0.15f;
+        }
+        if (!rendererCache.TryGetValue(h, out var renderers) || renderers == null)
+            rendererCache[h] = renderers = h.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) return h.transform.position + Vector3.up * 1.8f;
+        Bounds b = renderers[0].bounds;
+        foreach (var r in renderers) b.Encapsulate(r.bounds);
+        return new Vector3(b.center.x, b.max.y - b.size.y * 0.08f, b.center.z);
+    }
+
+    void BuildPartyCardsIfNeeded()
+    {
+        var heroes = BattleManager.Instance != null ? BattleManager.Instance.heroes : new List<BaseHero>();
+        if (cards.Count == heroes.Count && cards.Select(c => c.hero).SequenceEqual(heroes)) return;
+
+        var old = new List<GameObject>();
+        foreach (Transform child in partyRoot) old.Add(child.gameObject);
+        foreach (var go in old) DestroyGameObject(go);
+        cards.Clear();
+
+        const float cardW = 350f, cardH = 48f, gap = 10f;
+        float top = StageH - 28f - (heroes.Count * cardH + (heroes.Count - 1) * gap);
+        for (int i = 0; i < heroes.Count; i++)
+        {
+            var card = new PartyCard { hero = heroes[i], barWidth = 120f };
+            var root = NewRect("Card " + heroes[i].combatantName, partyRoot);
+            Place(root, 30f, top + i * (cardH + gap), cardW, cardH);
+            NewPolygon("Bg", root, 0, 0, cardW, cardH, new Color(Ink.r, Ink.g, Ink.b, 0.9f)).SetSkewedRect(12);
+            card.stripe = NewPolygon("Stripe", root, 0, 0, 6, cardH, Gold);
+            card.stripe.SetSkewedRect(12);
+            card.name = NewText("Name", root, 22, 0, 140, cardH, BattleMenuFonts.Anton, 24, Bone, TextAlignmentOptions.MidlineLeft);
+            card.name.text = heroes[i].combatantName.ToUpper();
+
+            NewPolygon("HpBg", root, 168, 13, card.barWidth, 8, new Color(Bone.r, Bone.g, Bone.b, 0.18f)).SetSkewedRect(20);
+            card.hpFill = NewPolygon("HpFill", root, 168, 13, card.barWidth, 8, Bone);
+            card.hpRect = card.hpFill.rectTransform;
+            NewPolygon("MpBg", root, 168, 27, card.barWidth, 8, new Color(Bone.r, Bone.g, Bone.b, 0.18f)).SetSkewedRect(20);
+            card.mpFill = NewPolygon("MpFill", root, 168, 27, card.barWidth, 8, Mana);
+            card.mpRect = card.mpFill.rectTransform;
+
+            card.numbers = NewText("Numbers", root, 290, 4, 50, 40, BattleMenuFonts.BarlowBold, 15, Bone, TextAlignmentOptions.MidlineRight);
+            cards.Add(card);
+        }
+        UpdatePartyCards();
+    }
+
+    void UpdatePartyCards()
+    {
+        foreach (var c in cards)
+        {
+            if (c.hero == null) continue;
+            float hp = c.hero.maxHP > 0 ? Mathf.Clamp01(c.hero.currHP / c.hero.maxHP) : 0f;
+            float mp = c.hero.maxMP > 0 ? Mathf.Clamp01(c.hero.currMP / c.hero.maxMP) : 0f;
+            SetBar(c.hpFill, c.hpRect, 168, 13, c.barWidth * hp);
+            SetBar(c.mpFill, c.mpRect, 168, 27, c.barWidth * mp);
+            c.hpFill.color = hp < 0.25f ? LowHP : Bone;
+            c.stripe.color = c.hero == hero ? Gold : new Color(Bone.r, Bone.g, Bone.b, 0.25f);
+            c.name.color = c.hero.IsAlive ? Bone : new Color(Bone.r, Bone.g, Bone.b, 0.35f);
+            c.numbers.text = $"{(int)c.hero.currHP}\n{(int)c.hero.currMP}";
+        }
+    }
+
+    static void SetBar(UIPolygon fill, RectTransform rt, float x, float y, float width)
+    {
+        if (Mathf.Abs(rt.sizeDelta.x - width) < 0.01f) return;
+        Place(rt, x, y, Mathf.Max(0.001f, width), 8);
+        fill.SetSkewedRect(20);
+    }
+
+    // =====================================================================
+    // Animation (play mode only; edit-mode tests just see the final state)
+    // =====================================================================
+
+    IEnumerator PopIn(RectTransform rt, float duration)
+    {
+        for (float t = 0; t < duration; t += Time.unscaledDeltaTime)
+        {
+            rt.localScale = Vector3.one * Mathf.LerpUnclamped(0.15f, 1f, BackOut(t / duration));
+            yield return null;
+        }
+        rt.localScale = Vector3.one;
+    }
+
+    IEnumerator SlideIn(Row row, float delay)
+    {
+        var rt = row.rt;
+        Vector2 end = rt.anchoredPosition;
+        row.group.alpha = 0f;
+        rt.anchoredPosition = end + new Vector2(-50f, 0f);
+        for (float t = 0; t < delay; t += Time.unscaledDeltaTime) yield return null;
+        const float duration = 0.18f;
+        for (float t = 0; t < duration; t += Time.unscaledDeltaTime)
+        {
+            if (rt == null) yield break;
+            float k = BackOut(t / duration);
+            rt.anchoredPosition = Vector2.LerpUnclamped(end + new Vector2(-50f, 0f), end, k);
+            row.group.alpha = Mathf.Clamp01(t / duration * 1.5f);
+            yield return null;
+        }
+        if (rt == null) yield break;
+        rt.anchoredPosition = end;
+        row.group.alpha = 1f;
+    }
+
+    static float BackOut(float t)
+    {
+        t = Mathf.Clamp01(t) - 1f;
+        const float s = 1.70158f;
+        return t * t * ((s + 1f) * t + s) + 1f;
+    }
+
+    // =====================================================================
+    // Small UI helpers
+    // =====================================================================
+
+    static Vector2 V(float x, float y) => new Vector2(x, y);
+
+    static Color Hex(string hex)
+    {
+        ColorUtility.TryParseHtmlString("#" + hex, out Color c);
+        return c;
+    }
+
+    static RectTransform NewRect(string name, RectTransform parent)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        return rt;
+    }
+
+    // Position a rect by its top-left corner in its parent's top-left, y-down space
+    static void Place(RectTransform rt, float x, float y, float w, float h)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+        rt.pivot = new Vector2(0f, 1f);
+        rt.sizeDelta = new Vector2(w, h);
+        rt.anchoredPosition = new Vector2(x, -y);
+    }
+
+    static UIPolygon NewPolygon(string name, RectTransform parent, float x, float y, float w, float h, Color color)
+    {
+        var rt = NewRect(name, parent);
+        Place(rt, x, y, w, h);
+        var poly = rt.gameObject.AddComponent<UIPolygon>();
+        poly.color = color;
+        poly.raycastTarget = false;
+        return poly;
+    }
+
+    static TextMeshProUGUI NewText(string name, RectTransform parent, float x, float y, float w, float h,
+                                   TMP_FontAsset font, float size, Color color, TextAlignmentOptions align)
+    {
+        var rt = NewRect(name, parent);
+        Place(rt, x, y, w, h);
+        var text = rt.gameObject.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.fontSize = size;
+        text.color = color;
+        text.alignment = align;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.overflowMode = TextOverflowModes.Overflow;
+        text.raycastTarget = false;
+        return text;
+    }
+
+    static void DestroyGameObject(GameObject go)
+    {
+        if (go == null) return;
+        if (Application.isPlaying) Destroy(go);
+        else DestroyImmediate(go);
+    }
+}
+
+// Lets the mouse and the Cancel button (Esc, controller back) drive a menu row
+public class StyledMenuRow : MonoBehaviour, IPointerEnterHandler, ICancelHandler
+{
+    public StyledBattleMenu menu;
+    public int index;
+
+    public void OnPointerEnter(PointerEventData eventData) => menu?.Select(index);
+    public void OnCancel(BaseEventData eventData) => menu?.Back();
+}
+
+// The menu's fonts, loaded from Resources/Fonts/BattleMenu and turned into TextMeshPro fonts at runtime.
+// Falls back to TextMeshPro's default font if a file is missing.
+public static class BattleMenuFonts
+{
+    static TMP_FontAsset anton, barlowSemiBold, barlowBold, barlowExtraBoldItalic;
+
+    public static TMP_FontAsset Anton => anton ??= Load("Anton-Regular");
+    public static TMP_FontAsset BarlowSemiBold => barlowSemiBold ??= Load("BarlowCondensed-SemiBold");
+    public static TMP_FontAsset BarlowBold => barlowBold ??= Load("BarlowCondensed-Bold");
+    public static TMP_FontAsset BarlowExtraBoldItalic => barlowExtraBoldItalic ??= Load("BarlowCondensed-ExtraBoldItalic");
+
+    static TMP_FontAsset Load(string file)
+    {
+        var font = Resources.Load<Font>("Fonts/BattleMenu/" + file);
+        if (font == null)
+        {
+            Debug.LogWarning($"[BattleMenuFonts] Missing font Resources/Fonts/BattleMenu/{file}; using the default font.");
+            return TMP_Settings.defaultFontAsset;
+        }
+        var asset = TMP_FontAsset.CreateFontAsset(font);
+        if (asset != null) asset.name = file;
+        return asset != null ? asset : TMP_Settings.defaultFontAsset;
+    }
+}

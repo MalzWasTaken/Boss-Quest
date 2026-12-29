@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Hellish Strike
   m_EditorClassIdentifier: Assembly-CSharp::HellishStrike
   actionName: Hellish Strike
+  description: A crushing blow on one enemy, with a higher chance to land a critical hit.
   mpCost: 0
   targetsAllies: 0
   isAttack: 0

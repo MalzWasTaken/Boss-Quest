@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Megiddo Flare
   m_EditorClassIdentifier: Assembly-CSharp::MegiddoFlare
   actionName: Megiddo Flare
+  description: Breathes fire across the whole party.
   mpCost: 0
   targetsAllies: 0
   isAttack: 0

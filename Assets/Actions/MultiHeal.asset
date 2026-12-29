@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: MultiHeal
   m_EditorClassIdentifier: Assembly-CSharp::MultiHealAction
   actionName: Multiheal
+  description: Restore HP to the whole party.
   mpCost: 5
   targetsAllies: 1
   isAttack: 0

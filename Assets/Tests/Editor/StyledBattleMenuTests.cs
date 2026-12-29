@@ -1,0 +1,380 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+
+// Edit Mode tests for the new slanted battle menu (B2): what each list shows,
+// what gets sent to the battle when you pick, Back, greyed-out options, and the triangle.
+public class StyledBattleMenuTests
+{
+    readonly List<Object> created = new List<Object>();
+    StyledBattleMenu menu;
+    BattleManager bm;
+    BattleAction attack, defend, doubleSlash, heal, multiHeal;
+    BattleAction confirmedAction;
+    Combatant confirmedTarget;
+    int confirmCount, runCount;
+
+    [SetUp]
+    public void SetUp()
+    {
+        BattleData.isFinalBoss = false;
+        bm = Make<BattleManager>("BattleManager");
+        BattleManager.Instance = bm;
+        bm.heroes = new List<BaseHero>();
+        bm.enemies = new List<BaseEnemy>();
+
+        attack = Action<AttackAction>("Attack", 0, "Strike one enemy with your weapon.");
+        defend = Action<DefendAction>("Defend", 0, "Brace yourself. Take half damage until your next turn.");
+        doubleSlash = Action<DoubleSlash>("Double Slash", 4, "Two quick slashes at one enemy.");
+        heal = Action<HealAction>("Heal", 5, "Restore HP to one ally.", targetsAllies: true);
+        multiHeal = Action<MultiHealAction>("MultiHeal", 5, "Restore HP to the whole party.", targetsAllies: true);
+
+        menu = StyledBattleMenu.Create();
+        created.Add(menu.gameObject);
+        menu.attackAction = attack;
+        menu.defendAction = defend;
+        menu.onConfirm = (a, t) => { confirmedAction = a; confirmedTarget = t; confirmCount++; };
+        menu.onRun = () => runCount++;
+        confirmedAction = null; confirmedTarget = null; confirmCount = 0; runCount = 0;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        foreach (var leftover in Object.FindObjectsByType<StyledBattleMenu>(FindObjectsSortMode.None))
+            created.Add(leftover.gameObject);
+        foreach (var o in created)
+            if (o != null) Object.DestroyImmediate(o);
+        created.Clear();
+        BattleManager.Instance = null;
+        BattleData.isFinalBoss = false;
+    }
+
+    // ---------- helpers ----------
+
+    T Make<T>(string name) where T : Component
+    {
+        var go = new GameObject(name);
+        created.Add(go);
+        return go.AddComponent<T>();
+    }
+
+    T Action<T>(string name, float mp, string description, bool targetsAllies = false) where T : BattleAction
+    {
+        var a = ScriptableObject.CreateInstance<T>();
+        a.actionName = name;
+        a.mpCost = mp;
+        a.description = description;
+        a.targetsAllies = targetsAllies;
+        created.Add(a);
+        return a;
+    }
+
+    BaseHero Hero(string name, float mp = 20, params BattleAction[] abilities)
+    {
+        var h = Make<BaseHero>(name);
+        h.combatantName = name;
+        h.maxHP = h.currHP = 100;
+        h.maxMP = 20;
+        h.currMP = mp;
+        h.abilities = abilities.ToList();
+        bm.heroes.Add(h);
+        return h;
+    }
+
+    BaseEnemy Enemy(string name, float hp = 30)
+    {
+        var e = Make<BaseEnemy>(name);
+        e.combatantName = name;
+        e.maxHP = 30;
+        e.currHP = hp;
+        bm.enemies.Add(e);
+        return e;
+    }
+
+    string[] Labels() => menu.Entries.Select(e => e.label).ToArray();
+    int IndexOf(string label) => System.Array.IndexOf(Labels(), label);
+
+    // ---------- commands ----------
+
+    [Test]
+    public void HerosTurn_ShowsTheFourCommands_UnderTheirName()
+    {
+        var malzino = Hero("Malzino", 20, doubleSlash, heal);
+        Enemy("Slime");
+
+        menu.ShowForHero(malzino);
+
+        Assert.IsTrue(menu.IsOpen);
+        Assert.AreEqual("MALZINO", menu.HeaderText);
+        CollectionAssert.AreEqual(new[] { "ATTACK", "ABILITIES", "DEFEND", "RUN" }, Labels());
+        Assert.AreEqual(0, menu.SelectedIndex, "Attack starts highlighted");
+        Assert.AreEqual("Strike one enemy with your weapon.", menu.DescriptionText);
+    }
+
+    [Test]
+    public void HighlightingAnOption_ShowsItsDescription()
+    {
+        var malzino = Hero("Malzino", 20, doubleSlash);
+        menu.ShowForHero(malzino);
+
+        menu.Select(IndexOf("DEFEND"));
+
+        Assert.AreEqual("Brace yourself. Take half damage until your next turn.", menu.DescriptionText);
+    }
+
+    [Test]
+    public void Abilities_IsGreyedOut_WhenTheHeroHasNone()
+    {
+        var hero = Hero("Rookie");
+        menu.ShowForHero(hero);
+
+        var abilities = menu.Entries[IndexOf("ABILITIES")];
+        Assert.IsFalse(abilities.enabled);
+
+        menu.Pick(IndexOf("ABILITIES"));
+        Assert.AreEqual(StyledBattleMenu.Mode.Commands, menu.CurrentMode, "picking a greyed-out option does nothing");
+    }
+
+    [Test]
+    public void Run_IsGreyedOut_AgainstTheFinalBoss()
+    {
+        BattleData.isFinalBoss = true;
+        var hero = Hero("Malzino", 20, doubleSlash);
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("RUN"));
+
+        Assert.IsFalse(menu.Entries[IndexOf("RUN")].enabled);
+        Assert.AreEqual(0, runCount);
+        Assert.IsTrue(menu.IsOpen);
+    }
+
+    [Test]
+    public void Run_HandsOverToTheRunAttempt_AndClosesTheMenu()
+    {
+        var hero = Hero("Malzino", 20, doubleSlash);
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("RUN"));
+
+        Assert.AreEqual(1, runCount);
+        Assert.IsFalse(menu.IsOpen);
+    }
+
+    [Test]
+    public void Defend_IsConfirmedStraightAway_WithNoTarget()
+    {
+        var hero = Hero("Malzino", 20, doubleSlash);
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("DEFEND"));
+
+        Assert.AreEqual(1, confirmCount);
+        Assert.AreSame(defend, confirmedAction);
+        Assert.IsNull(confirmedTarget);
+        Assert.IsFalse(menu.IsOpen);
+    }
+
+    // ---------- targets ----------
+
+    [Test]
+    public void Attack_ListsLivingEnemies_WithLettersForDuplicates()
+    {
+        var hero = Hero("Malzino");
+        Enemy("Slime");
+        Enemy("Slime");
+        Enemy("Wolf", hp: 0);   // already dead
+        Enemy("Goblin");
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("ATTACK"));
+
+        Assert.AreEqual(StyledBattleMenu.Mode.Enemies, menu.CurrentMode);
+        Assert.AreEqual("TARGET", menu.HeaderText);
+        CollectionAssert.AreEqual(new[] { "SLIME A", "SLIME B", "GOBLIN", "BACK" }, Labels());
+    }
+
+    [Test]
+    public void Attack_ThenAnEnemy_SendsAttackOnThatEnemy()
+    {
+        var hero = Hero("Malzino");
+        Enemy("Slime");
+        var slimeB = Enemy("Slime");
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("ATTACK"));
+        menu.Pick(IndexOf("SLIME B"));
+
+        Assert.AreEqual(1, confirmCount);
+        Assert.AreSame(attack, confirmedAction);
+        Assert.AreSame(slimeB, confirmedTarget);
+        Assert.IsFalse(menu.IsOpen);
+    }
+
+    // ---------- abilities ----------
+
+    [Test]
+    public void Abilities_ShowsEachWithItsMpCost()
+    {
+        var hero = Hero("Malzino", 20, doubleSlash, heal);
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("ABILITIES"));
+
+        Assert.AreEqual("ABILITIES", menu.HeaderText);
+        CollectionAssert.AreEqual(new[] { "DOUBLE SLASH", "HEAL", "BACK" }, Labels());
+        Assert.AreEqual("4 MP", menu.Entries[0].cost);
+        Assert.AreEqual("5 MP", menu.Entries[1].cost);
+        Assert.AreEqual("Two quick slashes at one enemy.", menu.DescriptionText);
+    }
+
+    [Test]
+    public void Ability_YouCantAfford_IsGreyedOut_AndCantBePicked()
+    {
+        var hero = Hero("Malzino", mp: 3, doubleSlash);   // Double Slash needs 4
+        menu.ShowForHero(hero);
+        menu.Pick(IndexOf("ABILITIES"));
+
+        Assert.IsFalse(menu.Entries[0].enabled);
+        StringAssert.StartsWith("Not enough MP.", menu.DescriptionText);
+
+        menu.Pick(0);
+        Assert.AreEqual(StyledBattleMenu.Mode.Abilities, menu.CurrentMode);
+        Assert.AreEqual(0, confirmCount);
+    }
+
+    [Test]
+    public void Heal_AsksWhichAlly_ThenSendsHealOnThem()
+    {
+        var malzino = Hero("Malzino", 20, heal);
+        var slimeKiller = Hero("SlimeKiller");
+        menu.ShowForHero(malzino);
+
+        menu.Pick(IndexOf("ABILITIES"));
+        menu.Pick(IndexOf("HEAL"));
+
+        Assert.AreEqual(StyledBattleMenu.Mode.Allies, menu.CurrentMode);
+        CollectionAssert.AreEqual(new[] { "MALZINO", "SLIMEKILLER", "BACK" }, Labels());
+        Assert.AreEqual("100/100", menu.Entries[1].cost, "shows each ally's HP");
+
+        menu.Pick(IndexOf("SLIMEKILLER"));
+        Assert.AreSame(heal, confirmedAction);
+        Assert.AreSame(slimeKiller, confirmedTarget);
+    }
+
+    [Test]
+    public void MultiHeal_SkipsTheTargetList()
+    {
+        var slimeKiller = Hero("SlimeKiller", 20, heal, multiHeal);
+        Hero("Malzino");
+        menu.ShowForHero(slimeKiller);
+
+        menu.Pick(IndexOf("ABILITIES"));
+        menu.Pick(IndexOf("MULTIHEAL"));
+
+        Assert.AreEqual(1, confirmCount);
+        Assert.AreSame(multiHeal, confirmedAction);
+        Assert.IsFalse(menu.IsOpen);
+    }
+
+    // ---------- back ----------
+
+    [Test]
+    public void Back_StepsOutOneList_AndRemembersWhereYouWere()
+    {
+        var hero = Hero("Malzino", 20, heal, doubleSlash);
+        Enemy("Slime");
+        menu.ShowForHero(hero);
+
+        menu.Pick(IndexOf("ABILITIES"));
+        menu.Pick(IndexOf("DOUBLE SLASH"));
+        Assert.AreEqual(StyledBattleMenu.Mode.Enemies, menu.CurrentMode);
+
+        menu.Back();
+        Assert.AreEqual(StyledBattleMenu.Mode.Abilities, menu.CurrentMode);
+        Assert.AreEqual("DOUBLE SLASH", menu.Entries[menu.SelectedIndex].label);
+
+        menu.Pick(IndexOf("BACK"));   // the BACK row works the same as the Back button
+        Assert.AreEqual(StyledBattleMenu.Mode.Commands, menu.CurrentMode);
+        Assert.AreEqual("ABILITIES", menu.Entries[menu.SelectedIndex].label);
+        Assert.AreEqual(0, confirmCount);
+    }
+
+    [Test]
+    public void NextHerosTurn_StartsFreshOnAttack()
+    {
+        var malzino = Hero("Malzino", 20, doubleSlash);
+        var slimeKiller = Hero("SlimeKiller", 20, heal);
+        menu.ShowForHero(malzino);
+        menu.Pick(IndexOf("DEFEND"));
+
+        menu.ShowForHero(slimeKiller);
+
+        Assert.IsTrue(menu.IsOpen);
+        Assert.AreSame(slimeKiller, menu.ActiveHero);
+        Assert.AreEqual("SLIMEKILLER", menu.HeaderText);
+        Assert.AreEqual(0, menu.SelectedIndex);
+    }
+
+    // ---------- the triangle ----------
+
+    [Test]
+    public void TriangleWideEnd_SitsLevelWithEachRow_AndKeepsItsWidth()
+    {
+        float previousMidY = float.MinValue;
+        for (int row = 0; row < 4; row++)
+        {
+            float rowCentre = 34f + row * 66f + 32f;
+            var (a, b) = StyledBattleMenu.TriangleBase(rowCentre);
+            Vector2 mid = (a + b) / 2f;
+
+            Assert.AreEqual(48f, Vector2.Distance(a, b), 1.5f, "the wide end is about 48 px across");
+            Assert.Greater(mid.y, previousMidY, "lower rows move the wide end down the screen");
+            Assert.That(mid.x, Is.InRange(690f, 800f), "the wide end tucks under the panel's left edge");
+            previousMidY = mid.y;
+        }
+    }
+
+    [Test]
+    public void PanelToStage_TiltsThePanelUpToTheRight()
+    {
+        Vector2 topLeft = StyledBattleMenu.PanelToStage(new Vector2(0, 0));
+        Vector2 topRight = StyledBattleMenu.PanelToStage(new Vector2(520, 0));
+
+        Assert.Less(topRight.y, topLeft.y, "the right end of the panel sits higher on screen");
+        Assert.AreEqual(520f * Mathf.Sin(6f * Mathf.Deg2Rad), topLeft.y - topRight.y, 0.5f);
+    }
+
+    // ---------- hooked into the existing battle menu ----------
+
+    [Test]
+    public void BattleMenuUI_WithStyledMenuOn_HidesTheOldPanels_AndOpensTheNewMenu()
+    {
+        var ui = Make<BattleMenuUI>("BattleMenuUI");
+        ui.actionPanel = new GameObject("ActionPanel"); created.Add(ui.actionPanel);
+        ui.abilityPanel = new GameObject("AbilityPanel"); created.Add(ui.abilityPanel);
+        ui.itemPanel = new GameObject("ItemPanel"); created.Add(ui.itemPanel);
+        ui.enemyPanel = new GameObject("TargetPanel"); created.Add(ui.enemyPanel);
+        ui.allyPanel = new GameObject("AllyPanel"); created.Add(ui.allyPanel);
+        ui.heroStatusPanel = new GameObject("HeroPanel"); created.Add(ui.heroStatusPanel);
+        ui.attackAction = attack;
+        ui.defendAction = defend;
+        ui.useStyledMenu = true;
+        var hero = Hero("Malzino", 20, doubleSlash);
+
+        ui.ShowForHero(hero);
+
+        Assert.IsFalse(ui.actionPanel.activeSelf, "old command panel hidden");
+        Assert.IsFalse(ui.heroStatusPanel.activeSelf, "old status box hidden");
+        Assert.IsNotNull(ui.StyledMenu);
+        Assert.IsTrue(ui.StyledMenu.IsOpen);
+        Assert.AreEqual("MALZINO", ui.StyledMenu.HeaderText);
+        Assert.AreSame(attack, ui.StyledMenu.attackAction);
+
+        ui.HideAllBattleUI();
+        Assert.IsFalse(ui.StyledMenu.IsOpen);
+        Assert.IsFalse(ui.StyledMenu.PartyVisible, "battle over: party cards hidden too");
+    }
+}

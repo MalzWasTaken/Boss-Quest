@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Heal
   m_EditorClassIdentifier: Assembly-CSharp::HealAction
   actionName: Heal
+  description: Restore HP to one ally.
   mpCost: 5
   targetsAllies: 1
   isAttack: 0

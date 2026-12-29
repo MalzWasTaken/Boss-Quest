@@ -13,5 +13,8 @@ public abstract class BattleAction : ScriptableObject
 
     public string animatorTrigger = "Attack";
 
+    [Tooltip("One line shown in the battle menu when this action is highlighted.")]
+    [TextArea(1, 3)] public string description;
+
     public abstract void Execute(Combatant user, List<Combatant> targets);
 }

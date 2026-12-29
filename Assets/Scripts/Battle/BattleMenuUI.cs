@@ -43,9 +43,21 @@ public class BattleMenuUI : MonoBehaviour
     private BaseHero currentHero;
 
     public Button runButton;
+
+    [Header("New slanted battle menu (B2)")]
+    [Tooltip("On: the new slanted gold menu with the triangle from the hero. Off: the original menu.")]
+    public bool useStyledMenu = true;
+    private StyledBattleMenu styledMenu;
+    public StyledBattleMenu StyledMenu => styledMenu;
+
     public void ShowForHero(BaseHero hero)
     {
         currentHero = hero;
+        if (useStyledMenu)
+        {
+            ShowStyledMenu(hero);
+            return;
+        }
         statusText.text = $"{hero.combatantName} is deciding...";
 
         //grey out abilities button if none
@@ -54,16 +66,37 @@ public class BattleMenuUI : MonoBehaviour
         SetState(MenuState.ActionSelect);
     }
 
+    void ShowStyledMenu(BaseHero hero)
+    {
+        if (styledMenu == null)
+        {
+            styledMenu = StyledBattleMenu.Create();
+            styledMenu.attackAction = attackAction;
+            styledMenu.defendAction = defendAction;
+            styledMenu.onRun = OnRunPressed;
+        }
+        // the old panels and the big status box make way for the new menu and party cards
+        SetState(MenuState.Inactive);
+        if (heroStatusPanel != null) heroStatusPanel.SetActive(false);
+        if (statusText != null) statusText.text = "";
+        styledMenu.ShowForHero(hero);
+    }
+
+    void OnDestroy()
+    {
+        if (styledMenu != null) Destroy(styledMenu.gameObject);
+    }
+
     void SetState(MenuState newState)
     {
         state = newState;
 
         //hide all panels first
-        actionPanel.SetActive(false);
-        abilityPanel.SetActive(false);
-        itemPanel.SetActive(false);
-        enemyPanel.SetActive(false);
-        allyPanel.SetActive(false);
+        if (actionPanel != null) actionPanel.SetActive(false);
+        if (abilityPanel != null) abilityPanel.SetActive(false);
+        if (itemPanel != null) itemPanel.SetActive(false);
+        if (enemyPanel != null) enemyPanel.SetActive(false);
+        if (allyPanel != null) allyPanel.SetActive(false);
 
         switch (state)
         {
@@ -337,6 +370,7 @@ public class BattleMenuUI : MonoBehaviour
         if (allyPanel != null) allyPanel.SetActive(false);
         if (heroStatusPanel != null) heroStatusPanel.SetActive(false);
         if (statusText != null) statusText.gameObject.SetActive(false);
+        if (styledMenu != null) styledMenu.HideEverything();
     }
 
 

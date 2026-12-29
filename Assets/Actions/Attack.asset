@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Attack
   m_EditorClassIdentifier: Assembly-CSharp::AttackAction
   actionName: Attack
+  description: Strike one enemy with your weapon.
   mpCost: 0
   targetsAllies: 0
   isAttack: 1

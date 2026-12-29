@@ -41,6 +41,37 @@ public class BattleCameraController : MonoBehaviour
     public float shoulderSwayAmount = 0.18f;
     public float shoulderSwaySpeed = 0.35f;
 
+    [Header("Action Camera (execution phase)")]
+    [Tooltip("On: moving, cinematic shots while actions play out. Off: the original fixed shots.")]
+    public bool useActionCamera = true;
+    public float actionGlideTime = 0.35f;     // how long the camera takes to reach each new shot
+    public float actionShotLength = 2.6f;     // how long the slow push-in lasts
+    [Header("  Hero attacking (side-on two-shot)")]
+    public float attackSideDistance = 4.2f;   // how far out to the side of the fight
+    public float attackBackDistance = 1.2f;   // pulled back toward the attacker
+    public float attackHeight = 1.1f;
+    public float attackLookHeight = 0.7f;
+    [Range(0f, 1f)] public float attackLookBias = 0.6f;   // 0 = look at attacker, 1 = look at target
+    public float attackPushIn = 0.9f;         // how far the camera creeps in during the shot
+    [Header("  Enemy attacking (over the enemy's shoulder)")]
+    public float enemyShoulderBack = 2.6f;
+    public float enemyShoulderSide = 1.3f;
+    public float enemyShoulderHeight = 1.7f;
+    public float enemyPushIn = 0.6f;
+    [Header("  Healing and defending (front-on)")]
+    public float supportDistance = 3.0f;
+    public float supportHeight = 1.3f;
+    public float supportLookHeight = 0.9f;
+    public float supportOrbitDegrees = 14f;   // slow drift around the hero during the shot
+    [Header("  Hit shake")]
+    public float hitShake = 0.07f;
+    public float critShake = 0.16f;
+    public float shakeTime = 0.22f;
+
+    private Vector3 shakeBase, lastShaken;
+    private float shakeAmount, shakeTimeLeft, shakeTotal;
+    private bool shaking;
+
     private bool isPlanningShot = false;
     private bool planningShotSettled = false;
     private Vector3 planningPos;
@@ -209,7 +240,158 @@ public class BattleCameraController : MonoBehaviour
         isOrbiting = false;
         isFocusing = true;
         StopAllCoroutines();
-        StartCoroutine(FocusRoutine(attacker, target, introShot));
+        if (useActionCamera && attacker != null && target != null)
+            StartCoroutine(attacker is BaseHero ? HeroAttackShot(attacker, target) : EnemyAttackShot(attacker, target));
+        else
+            StartCoroutine(FocusRoutine(attacker, target, introShot));
+    }
+
+    // ---------- action camera ----------
+
+    // Defending: a close, front-on shot of the hero bracing
+    public void FocusOnDefend(Combatant defender)
+    {
+        isPlanningShot = false;
+        if (BattleData.isFinalBoss || defender == null) return;
+        if (!useActionCamera) { StartOrbiting(); return; }
+        isOrbiting = false;
+        isFocusing = true;
+        StopAllCoroutines();
+        StartCoroutine(SupportShot(defender));
+    }
+
+    // A camera shake on impact. Called by DamageNumberSpawner whenever damage lands.
+    public void Shake(bool crit)
+    {
+        if (!useActionCamera) return;
+        float amount = crit ? critShake : hitShake;
+        if (amount <= 0f || shakeTime <= 0f) return;
+        float stillShaking = shaking ? shakeAmount * (shakeTimeLeft / Mathf.Max(shakeTotal, 0.0001f)) : 0f;
+        if (!shaking) { shakeBase = transform.position; lastShaken = transform.position; }
+        shaking = true;
+        shakeAmount = Mathf.Max(amount, stillShaking);   // a second hit never weakens a shake already going
+        shakeTimeLeft = shakeTotal = shakeTime;
+    }
+
+    void LateUpdate()
+    {
+        if (!shaking) return;
+        // if a shot moved the camera this frame, shake around its new spot
+        if ((transform.position - lastShaken).sqrMagnitude > 0.000001f) shakeBase = transform.position;
+
+        shakeTimeLeft -= Time.unscaledDeltaTime;
+        if (shakeTimeLeft <= 0f)
+        {
+            shaking = false;
+            transform.position = shakeBase;
+            return;
+        }
+        float fade = shakeTimeLeft / shakeTotal;
+        Vector3 offset = (transform.right * Random.Range(-1f, 1f) + transform.up * Random.Range(-1f, 1f)) * shakeAmount * fade;
+        transform.position = shakeBase + offset;
+        lastShaken = transform.position;
+    }
+
+    // Where a hero-attack shot starts and where it looks
+    public void GetHeroAttackShot(Vector3 attackerPos, Vector3 targetPos, Vector3 battleCentre,
+                                  out Vector3 camPos, out Vector3 lookAt, out Vector3 pushDir)
+    {
+        Vector3 dir = targetPos - attackerPos; dir.y = 0f;
+        if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
+        dir.Normalize();
+        Vector3 side = Vector3.Cross(Vector3.up, dir);
+        Vector3 mid = (attackerPos + targetPos) * 0.5f;
+        // stand on the outside of the battlefield so nobody blocks the shot
+        Vector3 outward = mid - battleCentre; outward.y = 0f;
+        if (Vector3.Dot(side, outward) < 0f) side = -side;
+
+        camPos = mid + side * attackSideDistance - dir * attackBackDistance + Vector3.up * attackHeight;
+        lookAt = Vector3.Lerp(attackerPos, targetPos, attackLookBias) + Vector3.up * attackLookHeight;
+        pushDir = (lookAt - camPos).normalized;
+    }
+
+    // Over the enemy's shoulder, looking at the hero it is about to hit
+    public void GetEnemyAttackShot(Vector3 enemyPos, Vector3 heroPos,
+                                   out Vector3 camPos, out Vector3 lookAt, out Vector3 pushDir)
+    {
+        Vector3 dir = heroPos - enemyPos; dir.y = 0f;
+        if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
+        dir.Normalize();
+        Vector3 right = Vector3.Cross(Vector3.up, dir);
+        camPos = enemyPos - dir * enemyShoulderBack + right * enemyShoulderSide + Vector3.up * enemyShoulderHeight;
+        lookAt = Vector3.Lerp(enemyPos, heroPos, 0.7f) + Vector3.up * 0.8f;
+        pushDir = (lookAt - camPos).normalized;
+    }
+
+    Vector3 BattleCentre()
+    {
+        if (orbitTarget != null) return orbitTarget.position;
+        Vector3 c = Vector3.zero; int n = 0;
+        if (BattleManager.Instance != null)
+        {
+            foreach (var h in BattleManager.Instance.heroes) if (h != null) { c += h.transform.position; n++; }
+            foreach (var e in BattleManager.Instance.enemies) if (e != null) { c += e.transform.position; n++; }
+        }
+        return n > 0 ? c / n : transform.position;
+    }
+
+    IEnumerator HeroAttackShot(Combatant attacker, Combatant target)
+    {
+        GetHeroAttackShot(attacker.transform.position, target.transform.position, BattleCentre(),
+                          out Vector3 pos, out Vector3 look, out Vector3 push);
+        yield return MovingShot(pos, look, push * attackPushIn, null);
+    }
+
+    IEnumerator EnemyAttackShot(Combatant enemy, Combatant hero)
+    {
+        GetEnemyAttackShot(enemy.transform.position, hero.transform.position,
+                           out Vector3 pos, out Vector3 look, out Vector3 push);
+        yield return MovingShot(pos, look, push * enemyPushIn, null);
+    }
+
+    // Front-on shot of a hero (healing or defending), drifting slowly around them
+    IEnumerator SupportShot(Combatant subject)
+    {
+        Vector3 facing = BattleCentre() - subject.transform.position; facing.y = 0f;
+        if (BattleManager.Instance != null)
+        {
+            // face the hero from the enemies' side
+            Vector3 enemyCentre = Vector3.zero; int n = 0;
+            foreach (var e in BattleManager.Instance.enemies) if (e != null && e.IsAlive) { enemyCentre += e.transform.position; n++; }
+            if (n > 0) { facing = enemyCentre / n - subject.transform.position; facing.y = 0f; }
+        }
+        if (facing.sqrMagnitude < 0.0001f) facing = Vector3.forward;
+        facing.Normalize();
+
+        Vector3 centre = subject.transform.position;
+        Vector3 look = centre + Vector3.up * supportLookHeight;
+        Vector3 Pos(float degrees) => centre + Quaternion.Euler(0f, degrees, 0f) * facing * supportDistance + Vector3.up * supportHeight;
+
+        yield return MovingShot(Pos(-supportOrbitDegrees * 0.5f), look, Vector3.zero,
+                                t => Pos(Mathf.Lerp(-supportOrbitDegrees * 0.5f, supportOrbitDegrees * 0.5f, t)));
+    }
+
+    // Glide to a shot, then keep moving: a straight push-in, or a custom path (0..1 over the shot)
+    IEnumerator MovingShot(Vector3 startPos, Vector3 lookAt, Vector3 push, System.Func<float, Vector3> path)
+    {
+        Vector3 fromPos = transform.position;
+        Quaternion fromRot = transform.rotation;
+        Quaternion toRot = Quaternion.LookRotation(lookAt - startPos, Vector3.up);
+        for (float t = 0f; t < actionGlideTime; t += Time.deltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / actionGlideTime);
+            transform.position = Vector3.Lerp(fromPos, startPos, k);
+            transform.rotation = Quaternion.Slerp(fromRot, toRot, k);
+            yield return null;
+        }
+        for (float t = 0f; t < actionShotLength; t += Time.deltaTime)
+        {
+            float k = t / actionShotLength;
+            float eased = 1f - (1f - k) * (1f - k);   // eases out so it settles
+            transform.position = path != null ? path(k) : startPos + push * eased;
+            transform.LookAt(lookAt);
+            yield return null;
+        }
     }
 
     IEnumerator SnapToBossBase(float duration)
@@ -326,7 +508,8 @@ public class BattleCameraController : MonoBehaviour
         isOrbiting = false;
         isFocusing = true;
         StopAllCoroutines();
-        StartCoroutine(HealFocusRoutine(target));
+        if (useActionCamera && target != null) StartCoroutine(SupportShot(target));
+        else StartCoroutine(HealFocusRoutine(target));
     }
 
 

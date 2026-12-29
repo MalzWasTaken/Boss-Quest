@@ -312,7 +312,7 @@ public class BattleManager : MonoBehaviour
         {
             heroAnim?.StopIdling();
             heroAnim?.StartBlocking();
-            BattleCameraController.Instance?.StartOrbiting();
+            BattleCameraController.Instance?.FocusOnDefend(plan.user);
             yield break;
         }
 

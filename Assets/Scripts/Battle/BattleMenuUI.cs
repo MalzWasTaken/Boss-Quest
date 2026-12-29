@@ -68,18 +68,10 @@ public class BattleMenuUI : MonoBehaviour
 
     void ShowStyledMenu(BaseHero hero)
     {
-        if (styledMenu == null)
-        {
-            styledMenu = StyledBattleMenu.Create();
-            styledMenu.attackAction = attackAction;
-            styledMenu.defendAction = defendAction;
-            styledMenu.onRun = OnRunPressed;
-            EnemyIndicator.hideAll = true;
-        }
+        EnsureStyledMenu();
         // the old panels and the big status box make way for the new menu and party cards
         SetState(MenuState.Inactive);
-        if (heroStatusPanel == null) heroStatusPanel = GameObject.Find("HeroPanel"); // not wired in the scenes
-        if (heroStatusPanel != null) heroStatusPanel.SetActive(false);
+        HideOldStatusPanel();
         BattleCameraController.Instance?.FocusPlanning(hero);
         if (statusText != null) statusText.text = "";
         styledMenu.ShowForHero(hero);
@@ -401,10 +393,36 @@ public class BattleMenuUI : MonoBehaviour
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
-        actionPanel.SetActive(false);
-        abilityPanel.SetActive(false);
-        itemPanel.SetActive(false);
-        enemyPanel.SetActive(false);
+        if (actionPanel != null) actionPanel.SetActive(false);
+        if (abilityPanel != null) abilityPanel.SetActive(false);
+        if (itemPanel != null) itemPanel.SetActive(false);
+        if (enemyPanel != null) enemyPanel.SetActive(false);
+
+        // new style from the very first frame: no old party box during the "draws near" intro
+        if (useStyledMenu)
+        {
+            HideOldStatusPanel();
+            EnsureStyledMenu().ShowParty();
+        }
+    }
+
+    void HideOldStatusPanel()
+    {
+        if (heroStatusPanel == null) heroStatusPanel = GameObject.Find("HeroPanel"); // not wired in the scenes
+        if (heroStatusPanel != null) heroStatusPanel.SetActive(false);
+    }
+
+    StyledBattleMenu EnsureStyledMenu()
+    {
+        if (styledMenu == null)
+        {
+            styledMenu = StyledBattleMenu.Create();
+            styledMenu.attackAction = attackAction;
+            styledMenu.defendAction = defendAction;
+            styledMenu.onRun = OnRunPressed;
+            EnemyIndicator.hideAll = true;
+        }
+        return styledMenu;
     }
 
     // Update is called once per frame

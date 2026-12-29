@@ -29,6 +29,7 @@ public class DamageNumberSpawner : MonoBehaviour
         GameObject obj = Instantiate(damageNumberPrefab, canvas.transform);
         obj.GetComponent<RectTransform>().localPosition = canvasPos;
         obj.GetComponent<DamageNumber>().Setup(damage, isCrit);
+        BattleCameraController.Instance?.Shake(isCrit);
     }
 
     public void SpawnHeal(float amount, Vector3 worldPosition)

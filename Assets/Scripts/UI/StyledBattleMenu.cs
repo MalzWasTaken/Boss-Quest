@@ -217,6 +217,13 @@ public class StyledBattleMenu : MonoBehaviour
             EventSystem.current.SetSelectedGameObject(null);
     }
 
+    // Party cards on screen without the command panel (battle start, enemy turns)
+    public void ShowParty()
+    {
+        BuildPartyCardsIfNeeded();
+        stage.gameObject.SetActive(true);
+    }
+
     // Battle over: hide the party cards too
     public void HideEverything()
     {
@@ -582,6 +589,7 @@ public class StyledBattleMenu : MonoBehaviour
 
     void Update()
     {
+        if (stage.gameObject.activeSelf) BuildPartyCardsIfNeeded();   // picks up heroes spawned after the menu
         UpdatePartyCards();
         if (!IsOpen) return;
 

@@ -558,6 +558,67 @@ public class StyledBattleMenuTests
         Assert.IsTrue(EnemyIndicator.hideAll);
     }
 
+    // ---------- action camera ----------
+
+    [Test]
+    public void HeroAttackShot_IsSideOn_FromTheOutsideOfTheBattlefield()
+    {
+        var cam = Make<BattleCameraController>("Camera");
+        Vector3 hero = Vector3.zero, slime = new Vector3(0, 0, 6);
+
+        cam.GetHeroAttackShot(hero, slime, new Vector3(-3, 0, 3), out Vector3 pos, out Vector3 look, out Vector3 push);
+        Assert.Greater(pos.x, 2f, "battlefield is to the left, so the camera stands out to the right");
+        Assert.That(pos.z, Is.InRange(0f, 6f), "level with the fight, framing both");
+        Assert.That(look.z, Is.InRange(3f, 6f), "looking a bit more at the target than the attacker");
+        Assert.Greater(Vector3.Dot(push, (look - pos).normalized), 0.99f, "pushes in toward what it looks at");
+
+        cam.GetHeroAttackShot(hero, slime, new Vector3(3, 0, 3), out Vector3 flipped, out _, out _);
+        Assert.Less(flipped.x, -2f, "battlefield on the other side flips the camera");
+    }
+
+    [Test]
+    public void EnemyAttackShot_IsOverTheEnemysShoulder()
+    {
+        var cam = Make<BattleCameraController>("Camera");
+        Vector3 slime = new Vector3(0, 0, 6), hero = Vector3.zero;
+
+        cam.GetEnemyAttackShot(slime, hero, out Vector3 pos, out Vector3 look, out _);
+
+        Assert.Greater(pos.z, 6f, "behind the enemy");
+        Assert.Less(look.z, 6f, "looking past it at the hero");
+    }
+
+    [Test]
+    public void DefendShot_LeavesTheBossCameraAlone()
+    {
+        BattleData.isFinalBoss = true;
+        var cam = Make<BattleCameraController>("Camera");
+        cam.transform.position = new Vector3(5, 5, 5);
+
+        cam.FocusOnDefend(Hero("Malzino"));
+
+        Assert.AreEqual(new Vector3(5, 5, 5), cam.transform.position);
+    }
+
+    // ---------- battle start ----------
+
+    [Test]
+    public void BattleStart_HidesTheOldPartyBox_AndShowsTheNewCards_BeforeAnyonesTurn()
+    {
+        var ui = WireBattle();
+        var oldPanel = new GameObject("HeroPanel"); created.Add(oldPanel);
+        Hero("Malzino");
+        Hero("SlimeKiller");
+
+        typeof(BattleMenuUI).GetMethod("Start", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .Invoke(ui, null);
+
+        Assert.IsFalse(oldPanel.activeSelf, "old party box gone during the intro");
+        Assert.IsNotNull(ui.StyledMenu);
+        Assert.IsTrue(ui.StyledMenu.PartyVisible, "new party cards up");
+        Assert.IsFalse(ui.StyledMenu.IsOpen, "no command panel until a hero's turn");
+    }
+
     // ---------- hooked into the existing battle menu ----------
 
     [Test]

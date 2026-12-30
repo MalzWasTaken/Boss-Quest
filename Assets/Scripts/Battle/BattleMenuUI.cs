@@ -49,6 +49,8 @@ public class BattleMenuUI : MonoBehaviour
     public bool useStyledMenu = true;
     [Tooltip("How the triangle ends at the hero. Can be changed while playing.")]
     public StyledBattleMenu.TipStyle triangleTip = StyledBattleMenu.TipStyle.InkedPoint;
+    [Tooltip("Nudge where the triangle's point lands on the hero, in menu pixels (X: + right, Y: + up). Can be changed while playing.")]
+    public Vector2 trianglePointOffset = Vector2.zero;
     private StyledBattleMenu styledMenu;
     public StyledBattleMenu StyledMenu => styledMenu;
 
@@ -423,6 +425,7 @@ public class BattleMenuUI : MonoBehaviour
             styledMenu.defendAction = defendAction;
             styledMenu.onRun = OnRunPressed;
             styledMenu.tipStyle = triangleTip;
+            styledMenu.pointOffset = trianglePointOffset;
             EnemyIndicator.hideAll = true;
         }
         return styledMenu;
@@ -431,7 +434,9 @@ public class BattleMenuUI : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        if (styledMenu != null) styledMenu.tipStyle = triangleTip;   // live switching from the Inspector
+        if (styledMenu == null) return;
+        styledMenu.tipStyle = triangleTip;               // live switching from the Inspector
+        styledMenu.pointOffset = trianglePointOffset;
     }
 
     

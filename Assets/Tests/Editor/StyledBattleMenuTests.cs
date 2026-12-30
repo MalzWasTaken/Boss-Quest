@@ -660,6 +660,48 @@ public class StyledBattleMenuTests
     }
 
     [Test]
+    public void TheTriangleHasNoDropShadow()
+    {
+        Assert.IsFalse(menu.GetComponentsInChildren<Transform>(true).Any(t => t.name == "TriangleShadow"));
+    }
+
+    [Test]
+    public void PointOffset_NudgesWhereThePointLands()
+    {
+        var camGo = new GameObject("Main Camera"); created.Add(camGo);
+        camGo.tag = "MainCamera";
+        var cam = camGo.AddComponent<Camera>();
+        cam.pixelRect = new Rect(0, 0, 1280, 720);
+        var hero = Hero("Malzino");
+        hero.transform.position = new Vector3(0, -1, 6);
+        menu.ShowForHero(hero);
+        var find = typeof(StyledBattleMenu).GetMethod("TryGetHeroStagePoint",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        object[] args = { Vector2.zero };
+
+        Assert.IsTrue((bool)find.Invoke(menu, args));
+        var before = (Vector2)args[0];
+
+        menu.pointOffset = new Vector2(-30f, 12f);
+        find.Invoke(menu, args);
+        var after = (Vector2)args[0];
+
+        Assert.AreEqual(before.x - 30f, after.x, 0.01f, "negative X moves it left");
+        Assert.AreEqual(before.y - 12f, after.y, 0.01f, "positive Y moves it up the screen");
+    }
+
+    [Test]
+    public void BattleMenuUI_PassesThePointOffsetToTheMenu()
+    {
+        var ui = WireBattle();
+        ui.trianglePointOffset = new Vector2(-25f, 5f);
+
+        ui.ShowForHero(Hero("Malzino"));
+
+        Assert.AreEqual(new Vector2(-25f, 5f), ui.StyledMenu.pointOffset);
+    }
+
+    [Test]
     public void InkedPoint_HasAnOutline_AndNoFade()
     {
         menu.tipStyle = StyledBattleMenu.TipStyle.InkedPoint;

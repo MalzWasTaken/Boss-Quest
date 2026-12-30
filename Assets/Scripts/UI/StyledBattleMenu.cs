@@ -37,6 +37,7 @@ public class StyledBattleMenu : MonoBehaviour
     public TipStyle tipStyle = TipStyle.InkedPoint;
     public float tipOutline = 5f;        // ink outline width for the inked styles
     [Range(0f, 1f)] public float tipFade = 0.4f;   // how much of the triangle fades, for the fade styles
+    public Vector2 pointOffset;          // nudge where the point lands (menu pixels: +x right, +y up)
 
     public class Entry
     {
@@ -76,7 +77,7 @@ public class StyledBattleMenu : MonoBehaviour
 
     // ---------- UI objects ----------
     RectTransform stage, menuRoot, panel, rowsRoot, headerTab, descriptionBox, partyRoot;
-    UITriangle triangle, triangleOutline, triangleShadow;
+    UITriangle triangle, triangleOutline;
     UIPolygon headerBg;
     public UITriangle TriangleFill => triangle;          // tests
     public UITriangle TriangleOutline => triangleOutline;
@@ -142,7 +143,6 @@ public class StyledBattleMenu : MonoBehaviour
         Place(menuRoot, 0, 0, StageW, StageH);
 
         // triangle from the hero to the panel (drawn under the panel)
-        triangleShadow = NewTriangle("TriangleShadow", Ink);
         triangleOutline = NewTriangle("TriangleOutline", Ink);
         triangle = NewTriangle("Triangle", Gold);
 
@@ -618,7 +618,7 @@ public class StyledBattleMenu : MonoBehaviour
     void UpdateTriangle()
     {
         bool visible = TryGetHeroStagePoint(out Vector2 tip);
-        triangle.enabled = triangleShadow.enabled = visible;
+        triangle.enabled = visible;
         triangleOutline.enabled = visible && tipStyle != TipStyle.FadeIn;
         if (!visible) return;
         DrawTriangle(tip, TriangleBase(baseY));
@@ -632,8 +632,6 @@ public class StyledBattleMenu : MonoBehaviour
         float fade = tipStyle == TipStyle.InkedPoint ? 0f : tipFade;
 
         triangle.Set(tip, a, b, fade);
-        var o = new Vector2(7, 7);
-        triangleShadow.Set(tip + o, a + o, b + o, fade, inked ? tipOutline : 0f);
 
         triangleOutline.enabled = inked;
         if (!inked) return;
@@ -644,7 +642,6 @@ public class StyledBattleMenu : MonoBehaviour
         triangleOutline.GetCorners(out _, out _, out Vector2 spike, out _, out _);
         Vector2 goldTip = tip - (spike - tip);
         triangle.Set(goldTip, a, b, fade);
-        triangleShadow.Set(goldTip + o, a + o, b + o, fade, tipOutline);
         triangleOutline.Set(goldTip, a, b, fade, tipOutline);
     }
 
@@ -680,7 +677,9 @@ public class StyledBattleMenu : MonoBehaviour
     {
         stagePoint = default;
         var cam = Camera.main;
-        return hero != null && cam != null && TryWorldToStage(cam, TorsoPosition(hero), out stagePoint);
+        if (hero == null || cam == null || !TryWorldToStage(cam, TorsoPosition(hero), out stagePoint)) return false;
+        stagePoint += new Vector2(pointOffset.x, -pointOffset.y);
+        return true;
     }
 
     readonly Dictionary<BaseHero, Renderer[]> rendererCache = new Dictionary<BaseHero, Renderer[]>();

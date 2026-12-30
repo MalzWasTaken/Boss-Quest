@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UI;
 
 // Edit Mode tests for the new slanted battle menu (B2): what each list shows,
 // what gets sent to the battle when you pick, Back, greyed-out options, and the triangle.
@@ -686,6 +687,106 @@ public class StyledBattleMenuTests
     public void TheWhiteStarIsGone()
     {
         Assert.IsFalse(menu.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Spark"));
+    }
+
+    // ---------- see-through panel ----------
+
+    static bool InTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+    {
+        float Side(Vector2 u, Vector2 v, Vector2 q) => (v.x - u.x) * (q.y - u.y) - (v.y - u.y) * (q.x - u.x);
+        float d1 = Side(a, b, p), d2 = Side(b, c, p), d3 = Side(c, a, p);
+        return !((d1 < -1e-4f || d2 < -1e-4f || d3 < -1e-4f) && (d1 > 1e-4f || d2 > 1e-4f || d3 > 1e-4f));
+    }
+    static bool InQuad(Vector2 p, Vector2[] q) => InTriangle(p, q[0], q[1], q[2]) || InTriangle(p, q[0], q[2], q[3]);
+
+    [Test]
+    public void Panel_GoldIsSeeThrough_ButTextAndSelectionStaySolid()
+    {
+        menu.ShowForHero(Hero("Malzino"));
+
+        Assert.AreEqual(0.65f, menu.PanelFill.color.a, 0.001f, "gold panel at 65% by default");
+        Assert.AreEqual(0.65f, menu.TriangleFill.color.a, 0.001f, "the triangle matches the panel");
+        // everything except the gold panel and triangle (text, selected bar, tabs, ink) is untouched
+        var others = menu.GetComponentsInChildren<Graphic>(true)
+                         .Where(g => g != menu.PanelFill && g != menu.TriangleFill).ToArray();
+        var before = others.Select(g => g.color.a).ToArray();
+        menu.PanelOpacity = 0.3f;
+        for (int i = 0; i < others.Length; i++)
+            Assert.AreEqual(before[i], others[i].color.a, 0.001f, $"'{others[i].name}' isn't affected by the panel opacity");
+        foreach (var n in new[] { "HeaderText", "HeaderBg", "DescriptionBg", "TriangleOutline" })
+            Assert.AreEqual(1f, others.First(g => g.name == n).color.a, 0.001f, $"{n} is solid");
+        menu.PanelOpacity = 0.65f;
+    }
+
+    [Test]
+    public void PanelOpacity_SliderReachesTheMenu_AndCanChangeLive()
+    {
+        var ui = WireBattle();
+        ui.panelOpacity = 0.4f;
+        ui.ShowForHero(Hero("Malzino"));
+        Assert.AreEqual(0.4f, ui.StyledMenu.PanelFill.color.a, 0.001f);
+
+        ui.panelOpacity = 0.9f;
+        typeof(BattleMenuUI).GetMethod("Update", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(ui, null);
+        Assert.AreEqual(0.9f, ui.StyledMenu.PanelFill.color.a, 0.001f, "dragging the slider while playing");
+        Assert.AreEqual(0.9f, ui.StyledMenu.TriangleFill.color.a, 0.001f);
+    }
+
+    [Test]
+    public void PanelShadow_NeverSitsUnderTheGold()
+    {
+        float w = 520f, h = 330f, s = 0.09f * w, o = StyledBattleMenu.ShadowOffset;
+        Vector2[] gold = { new Vector2(s, 0), new Vector2(w, 0), new Vector2(w - s, h), new Vector2(0, h) };
+        Vector2[] fullShadow = gold.Select(p => p + new Vector2(o, o)).ToArray();
+        var strips = StyledBattleMenu.PanelShadowStrips().Select(x => x.Item2).ToArray();
+
+        for (float x = -5; x <= w + 20; x += 4)
+            for (float y = -5; y <= h + 20; y += 4)
+            {
+                var p = new Vector2(x + 0.37f, y + 0.61f);
+                bool inGold = InQuad(p, gold);
+                bool inStrip = strips.Any(q => InQuad(p, q));
+                Assert.IsFalse(inGold && inStrip, $"shadow under the gold at {p}");
+                if (InQuad(p, fullShadow) && !inGold) Assert.IsTrue(inStrip, $"shadow missing at {p}");
+            }
+    }
+
+    [Test]
+    public void Triangle_JoinsThePanelEdgeExactly()
+    {
+        Vector2 top = StyledBattleMenu.PanelToStage(new Vector2(0.09f * 520f, 0f));
+        Vector2 bottom = StyledBattleMenu.PanelToStage(new Vector2(0f, 330f));
+        foreach (float y in new[] { 66f, 132f, 198f, 264f })
+        {
+            var (a, b) = StyledBattleMenu.TriangleBase(y);
+            Assert.AreEqual(0f, DistanceToLine(a, top, bottom), 0.01f, "corner A on the panel's edge");
+            Assert.AreEqual(0f, DistanceToLine(b, top, bottom), 0.01f, "corner B on the panel's edge");
+        }
+    }
+
+    [Test]
+    public void InkOutline_IsOnlyAnEdge_SoTheSeeThroughGoldIsntDarkened()
+    {
+        menu.tipStyle = StyledBattleMenu.TipStyle.InkedPoint;
+        var (a, b) = BaseOfRow0;
+        menu.DrawTriangle(TipPoint, (a, b));
+        var fill = menu.TriangleFill;
+        var ink = menu.TriangleOutline.MeshTriangles();
+
+        Vector2 inside = (fill.Tip + fill.BaseA + fill.BaseB) / 3f;
+        Vector2 nearTip = Vector2.Lerp(inside, fill.Tip, 0.8f);
+        for (int i = 0; i < ink.Count; i += 3)
+        {
+            Assert.IsFalse(InTriangle(inside, ink[i], ink[i + 1], ink[i + 2]), "no ink inside the gold");
+            Assert.IsFalse(InTriangle(nearTip, ink[i], ink[i + 1], ink[i + 2]), "no ink inside the gold, near the point");
+        }
+        Vector2 mid = (fill.Tip + fill.BaseA) / 2f;
+        Vector2 n = new Vector2(-(fill.Tip - fill.BaseA).y, (fill.Tip - fill.BaseA).x).normalized;
+        if (Vector2.Dot(n, inside - mid) > 0) n = -n;
+        Vector2 justOutside = mid + n * (menu.tipOutline * 0.5f);
+        bool covered = false;
+        for (int i = 0; i < ink.Count; i += 3) covered |= InTriangle(justOutside, ink[i], ink[i + 1], ink[i + 2]);
+        Assert.IsTrue(covered, "ink runs along the edge");
     }
 
     [Test]

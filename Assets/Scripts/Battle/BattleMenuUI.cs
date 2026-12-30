@@ -51,6 +51,8 @@ public class BattleMenuUI : MonoBehaviour
     public StyledBattleMenu.TipStyle triangleTip = StyledBattleMenu.TipStyle.InkedPoint;
     [Tooltip("Nudge where the triangle's point lands on the hero, in menu pixels (X: + right, Y: + up). Can be changed while playing.")]
     public Vector2 trianglePointOffset = Vector2.zero;
+    [Tooltip("How solid the gold menu panel and triangle are. Text and the selected option stay solid. Can be changed while playing.")]
+    [Range(0.2f, 1f)] public float panelOpacity = 0.65f;
     private StyledBattleMenu styledMenu;
     public StyledBattleMenu StyledMenu => styledMenu;
     public BaseHero CurrentHero => currentHero;
@@ -430,6 +432,7 @@ public class BattleMenuUI : MonoBehaviour
             styledMenu.onRun = OnRunPressed;
             styledMenu.tipStyle = triangleTip;
             styledMenu.pointOffset = trianglePointOffset;
+            styledMenu.PanelOpacity = panelOpacity;
             EnemyIndicator.hideAll = true;
         }
         return styledMenu;
@@ -441,6 +444,7 @@ public class BattleMenuUI : MonoBehaviour
         if (styledMenu == null) return;
         styledMenu.tipStyle = triangleTip;               // live switching from the Inspector
         styledMenu.pointOffset = trianglePointOffset;
+        styledMenu.PanelOpacity = panelOpacity;
     }
 
     

@@ -36,6 +36,30 @@ public class StyledBattleMenu : MonoBehaviour
     public enum TipStyle { InkedPoint, FadeIn, InkedAndFaded }
     public TipStyle tipStyle = TipStyle.InkedPoint;
     public float tipOutline = 5f;        // ink outline width for the inked styles
+
+    // How solid the gold panel and triangle are (text, selected bar and tabs always stay solid)
+    public float PanelOpacity
+    {
+        get => panelOpacity;
+        set
+        {
+            value = Mathf.Clamp01(value);
+            if (Mathf.Approximately(value, panelOpacity) && panelFill != null && Mathf.Approximately(panelFill.color.a, value)) return;
+            panelOpacity = value;
+            ApplyPanelOpacity();
+        }
+    }
+    float panelOpacity = 0.65f;
+    UIPolygon panelFill;
+    public UIPolygon PanelFill => panelFill;   // tests
+
+    void ApplyPanelOpacity()
+    {
+        if (panelFill != null) panelFill.color = WithAlpha(Gold, panelOpacity);
+        if (triangle != null) triangle.color = WithAlpha(Gold, panelOpacity);
+    }
+
+    static Color WithAlpha(Color c, float a) { c.a = a; return c; }
     [Range(0f, 1f)] public float tipFade = 0.4f;   // how much of the triangle fades, for the fade styles
     public Vector2 pointOffset;          // nudge where the point lands (menu pixels: +x right, +y up)
 
@@ -144,6 +168,7 @@ public class StyledBattleMenu : MonoBehaviour
 
         // triangle from the hero to the panel (drawn under the panel)
         triangleOutline = NewTriangle("TriangleOutline", Ink);
+        triangleOutline.RingOnly = true;        // an ink line round the edges, nothing behind the gold
         triangle = NewTriangle("Triangle", Gold);
 
         // the slanted gold panel
@@ -153,8 +178,12 @@ public class StyledBattleMenu : MonoBehaviour
         panel.anchoredPosition = new Vector2(PanelPos.x + PanelSize.x / 2f, -(PanelPos.y + PanelSize.y / 2f));
         panel.localEulerAngles = new Vector3(0, 0, PanelTilt);
         var panelShape = new[] { V(PanelSlant, 0), V(1, 0), V(1 - PanelSlant, 1), V(0, 1) };
-        NewPolygon("PanelShadow", panel, 14, 14, PanelSize.x, PanelSize.y, Ink).SetNormalizedPoints(panelShape);
-        NewPolygon("PanelFill", panel, 0, 0, PanelSize.x, PanelSize.y, Gold).SetNormalizedPoints(panelShape);
+        // The ink shadow only where it sticks out past the gold (right and bottom), so a
+        // see-through panel doesn't show a dark shadow through it
+        foreach (var (name, pts) in PanelShadowStrips())
+            NewPolygon(name, panel, 0, 0, PanelSize.x, PanelSize.y, Ink).SetPoints(pts);
+        panelFill = NewPolygon("PanelFill", panel, 0, 0, PanelSize.x, PanelSize.y, Gold);
+        panelFill.SetNormalizedPoints(panelShape);
 
         rowsRoot = NewRect("Rows", panel);
         Place(rowsRoot, 0, 0, PanelSize.x, PanelSize.y);
@@ -173,6 +202,7 @@ public class StyledBattleMenu : MonoBehaviour
         descriptionBox.localEulerAngles = new Vector3(0, 0, PanelTilt);
         NewPolygon("DescriptionBg", descriptionBox, 0, 0, 500, 52, Ink).SetSkewedRect(14);
         descriptionText = NewText("DescriptionText", descriptionBox, 24, 4, 452, 44, BattleMenuFonts.BarlowSemiBold, 20, Bone, TextAlignmentOptions.MidlineLeft);
+        ApplyPanelOpacity();
         descriptionText.textWrappingMode = TextWrappingModes.Normal;
 
         hintText = NewText("Hint", menuRoot, StageW - 40 - 420, StageH - 30 - 24, 420, 24, BattleMenuFonts.BarlowBold, 17,
@@ -655,11 +685,27 @@ public class StyledBattleMenu : MonoBehaviour
         }
     }
 
+    // The panel's drop shadow, as the two strips that show past the gold (panel-local, y down)
+    public const float ShadowOffset = 14f;
+    public static (string, Vector2[])[] PanelShadowStrips()
+    {
+        float w = PanelSize.x, h = PanelSize.y, s = PanelSlant * w, o = ShadowOffset;
+        Vector2 g2 = new Vector2(w - s, h), so = new Vector2(o, o);
+        Vector2 topRight = new Vector2(w - s * o / h, o);    // gold's right edge where the shadow starts
+        Vector2 bottomLeft = new Vector2(o + s * o / h, h);  // shadow's left edge where it leaves the gold
+        return new[]
+        {
+            ("PanelShadowRight", new[] { topRight, new Vector2(w + o, o), g2 + so, g2 }),
+            ("PanelShadowBottom", new[] { bottomLeft, g2, g2 + so, new Vector2(o, h + o) }),
+        };
+    }
+
     // The two corners where the triangle meets the panel, level with a row (stage pixels).
-    // They sit just inside the panel's left edge so the panel hides the seam.
+    // They sit exactly on the panel's left edge, so a see-through triangle and panel join
+    // without overlapping (no darker seam).
     public static (Vector2, Vector2) TriangleBase(float panelY)
     {
-        float EdgeX(float y) => PanelSize.x * PanelSlant * (1f - y / PanelSize.y) + 28f;
+        float EdgeX(float y) => PanelSize.x * PanelSlant * (1f - y / PanelSize.y);
         float y1 = panelY - TriangleHalfWidth, y2 = panelY + TriangleHalfWidth;
         return (PanelToStage(new Vector2(EdgeX(y1), y1)), PanelToStage(new Vector2(EdgeX(y2), y2)));
     }

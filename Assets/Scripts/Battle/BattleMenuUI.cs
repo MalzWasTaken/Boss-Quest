@@ -53,6 +53,7 @@ public class BattleMenuUI : MonoBehaviour
     public Vector2 trianglePointOffset = Vector2.zero;
     private StyledBattleMenu styledMenu;
     public StyledBattleMenu StyledMenu => styledMenu;
+    public BaseHero CurrentHero => currentHero;
 
     public void ShowForHero(BaseHero hero)
     {
@@ -83,6 +84,9 @@ public class BattleMenuUI : MonoBehaviour
 
     void Awake()
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (GetComponent<BattleCaptureTool>() == null) gameObject.AddComponent<BattleCaptureTool>();   // F9: clean renders
+#endif
         EnemyIndicator.hideAll = useStyledMenu;   // no floating names or 3D diamonds with the new menu
     }
 

@@ -599,6 +599,19 @@ public class StyledBattleMenuTests
     }
 
     [Test]
+    public void CaptureTool_OtherShoulder_MirrorsTheCamera()
+    {
+        Vector3 hero = Vector3.zero, enemies = new Vector3(0, 0, 10);
+        Vector3 cam = new Vector3(1.7f, 1.5f, -3.6f), fwd = new Vector3(-0.1f, -0.2f, 1f).normalized;
+
+        BattleCaptureTool.OtherShoulder(hero, enemies, cam, fwd, out Vector3 p, out Vector3 f);
+
+        Assert.AreEqual(-1.7f, p.x, 0.001f, "other side of the hero");
+        Assert.AreEqual(1.5f, p.y, 0.001f); Assert.AreEqual(-3.6f, p.z, 0.001f);
+        Assert.AreEqual(-fwd.x, f.x, 0.001f); Assert.AreEqual(fwd.z, f.z, 0.001f);
+    }
+
+    [Test]
     public void AttackSway_IsGentle_AndEasesIn()
     {
         var cam = Make<BattleCameraController>("Camera");

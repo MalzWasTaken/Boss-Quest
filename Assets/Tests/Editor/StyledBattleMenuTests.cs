@@ -599,6 +599,22 @@ public class StyledBattleMenuTests
     }
 
     [Test]
+    public void AttackSway_IsGentle_AndEasesIn()
+    {
+        var cam = Make<BattleCameraController>("Camera");
+        Assert.Less(cam.attackSwayAmount, cam.shoulderSwayAmount, "subtler than the planning camera's sway");
+
+        Vector3 atStart = cam.SwayOffset(0f, 1.3f, cam.attackSwayAmount, Vector3.right, Vector3.up);
+        Assert.AreEqual(Vector3.zero, atStart, "no jolt the moment the shot settles");
+
+        float biggest = 0f;
+        for (float t = 0f; t < 8f; t += 0.05f)
+            biggest = Mathf.Max(biggest, cam.SwayOffset(t, 1.3f, cam.attackSwayAmount, Vector3.right, Vector3.up).magnitude);
+        Assert.Greater(biggest, 0.03f, "it does move");
+        Assert.LessOrEqual(biggest, cam.attackSwayAmount * 1.2f, "but never more than the set amount");
+    }
+
+    [Test]
     public void DefendShot_LeavesTheBossCameraAlone()
     {
         BattleData.isFinalBoss = true;

@@ -53,6 +53,9 @@ public class BattleCameraController : MonoBehaviour
     public float behindHeight = 1.6f;
     public float behindLookHeight = 0.8f;
     [Range(0f, 1f)] public float behindLookBias = 0.75f;   // 0 = look at the hero, 1 = look at the enemy
+    [Tooltip("Gentle handheld drift during attack shots (the planning camera uses shoulderSwayAmount)")]
+    public float attackSwayAmount = 0.07f;
+    public float attackSwaySpeed = 0.28f;
     public float behindPushIn = 0f;          // 0 = the shot holds still; raise it for a slow creep toward the enemy
     [Header("  Healing and defending (front-on)")]
     public float supportDistance = 3.0f;
@@ -137,6 +140,7 @@ public class BattleCameraController : MonoBehaviour
     {
         if(BattleData.isFinalBoss) return;
         isPlanningShot = false;
+        StopAllCoroutines();   // a held action shot would otherwise fight the orbit
         isOrbiting = true;
     }
 
@@ -325,7 +329,7 @@ public class BattleCameraController : MonoBehaviour
         Combatant other = hero == attacker ? target : attacker;
         GetBehindHeroShot(hero.transform.position, other.transform.position, BattleCentre(),
                           out Vector3 pos, out Vector3 look, out Vector3 push);
-        yield return MovingShot(pos, look, push * behindPushIn, null);
+        yield return MovingShot(pos, look, push * behindPushIn, null, attackSwayAmount);
     }
 
     // Front-on shot of a hero (healing or defending), drifting slowly around them
@@ -351,7 +355,7 @@ public class BattleCameraController : MonoBehaviour
     }
 
     // Glide to a shot, then keep moving: a straight push-in, or a custom path (0..1 over the shot)
-    IEnumerator MovingShot(Vector3 startPos, Vector3 lookAt, Vector3 push, System.Func<float, Vector3> path)
+    IEnumerator MovingShot(Vector3 startPos, Vector3 lookAt, Vector3 push, System.Func<float, Vector3> path, float sway = 0f)
     {
         Vector3 fromPos = transform.position;
         Quaternion fromRot = transform.rotation;
@@ -363,14 +367,33 @@ public class BattleCameraController : MonoBehaviour
             transform.rotation = Quaternion.Slerp(fromRot, toRot, k);
             yield return null;
         }
-        for (float t = 0f; t < actionShotLength; t += Time.deltaTime)
+        // sway around the shot's own left/right and up/down, fixed so it doesn't feed back on itself
+        Quaternion basis = Quaternion.LookRotation(lookAt - startPos, Vector3.up);
+        Vector3 right = basis * Vector3.right, up = basis * Vector3.up;
+        float phase = Random.value * 10f;   // so back-to-back shots don't sway in lockstep
+
+        // holds (and keeps swaying) until the next shot takes over
+        for (float t = 0f; ; t += Time.deltaTime)
         {
-            float k = t / actionShotLength;
+            float k = Mathf.Clamp01(t / actionShotLength);
             float eased = 1f - (1f - k) * (1f - k);   // eases out so it settles
-            transform.position = path != null ? path(k) : startPos + push * eased;
+            Vector3 pos = path != null ? path(k) : startPos + push * eased;
+            transform.position = pos + SwayOffset(t, phase, sway, right, up);
             transform.LookAt(lookAt);
+            if (path != null && k >= 1f && sway <= 0f) yield break;
             yield return null;
         }
+    }
+
+    // A slow figure-of-eight drift that fades in over the first 0.4 s so the shot doesn't jolt
+    public Vector3 SwayOffset(float t, float phase, float amount, Vector3 right, Vector3 up)
+    {
+        if (amount <= 0f) return Vector3.zero;
+        float fadeIn = Mathf.SmoothStep(0f, 1f, t / 0.4f);
+        float w = attackSwaySpeed * Mathf.PI * 2f;
+        float x = Mathf.Sin((t + phase) * w) * amount;
+        float y = Mathf.Sin((t + phase) * w * 0.7f) * amount * 0.5f;
+        return (right * x + up * y) * fadeIn;
     }
 
     IEnumerator SnapToBossBase(float duration)

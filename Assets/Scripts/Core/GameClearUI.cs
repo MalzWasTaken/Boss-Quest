@@ -22,6 +22,27 @@ public class GameClearUI : MonoBehaviour
     public Image fadeImage;
     public float fadeInDuration = 1.5f;
 
+    [Header("New style")]
+    [Tooltip("Use the slanted ending screen. Untick for the original panel.")]
+    public bool useStyledScreen = true;
+    [Range(0.2f, 1f)] public float panelOpacity = 0.65f;
+    StyledMenuScreen styled;
+    public StyledMenuScreen StyledScreen => styled;
+
+    void OnDestroy()
+    {
+        if (styled != null) StyledMenuScreen.DestroyGameObject(styled.gameObject);
+    }
+
+    void BackToMainMenu()
+    {
+        BattleData.heroStats.Clear();
+        BattleData.defeatedEnemyIDs.Clear();
+        BattleData.isFinalBoss = false;
+        Time.timeScale = 1f;
+        UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+    }
+
     void Awake()
     {
         Instance = this;
@@ -37,13 +58,22 @@ public class GameClearUI : MonoBehaviour
     {
         yield return StartCoroutine(FadeIn());
 
-        if (clearPanel != null) clearPanel.SetActive(true);
-
         int highestLevel = 1;
         foreach (var hero in BattleData.heroStats)
         {
             if (hero.level > highestLevel) highestLevel = hero.level;
         }
+
+        if (useStyledScreen)
+        {
+            if (styled == null) styled = StyledMenuScreen.Create("StyledGameClear", 21);
+            styled.PanelOpacity = panelOpacity;
+            StyledScreens.GameClear(styled, highestLevel, BackToMainMenu);
+            AudioManager.Instance?.PlayVictoryJingle();
+            yield break;
+        }
+
+        if (clearPanel != null) clearPanel.SetActive(true);
 
         if (titleText != null) titleText.text = "The Overlord has fallen.";
         if (levelText != null) levelText.text = $"Party Level: {highestLevel}";
@@ -54,11 +84,7 @@ public class GameClearUI : MonoBehaviour
             mainMenuButton.onClick.AddListener(() =>
             {
                 mainMenuButton.interactable = false; // ignore double-clicks
-                BattleData.heroStats.Clear();
-                BattleData.defeatedEnemyIDs.Clear();
-                BattleData.isFinalBoss = false;
-                Time.timeScale = 1f;
-                UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+                BackToMainMenu();
             });
 
         AudioManager.Instance?.PlayVictoryJingle();

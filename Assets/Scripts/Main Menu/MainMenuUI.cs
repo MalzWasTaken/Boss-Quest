@@ -27,12 +27,96 @@ public class MainMenuUI : MonoBehaviour
     public Image fadeImage;
     public float fadeDuration = 1f;
 
+    [Header("New style")]
+    [Tooltip("Use the slanted gold menus. Untick for the original panels.")]
+    public bool useStyledMenu = true;
+    [Range(0.2f, 1f)] public float panelOpacity = 0.65f;
+
     private bool isNewGame = false;
+    StyledMenuScreen styled;
+    public StyledMenuScreen StyledScreen => styled;
+
+    // Where save slot info comes from (tests swap these out)
+    public System.Func<int, bool> slotExists = SaveSystem.SlotExists;
+    public System.Func<int, SaveData> loadSlot = SaveSystem.Load;
 
     void Start()
     {
+        EnsureStyled();
         ShowPanel(mainPanel);
         StartCoroutine(FadeIn());
+    }
+
+    public void EnsureStyled()
+    {
+        if (!useStyledMenu || styled != null) return;
+        // hide the old title box; the fade image stays (it covers the new menu during fades)
+        var oldTitle = GameObject.Find("TitlePanel");
+        if (oldTitle != null) oldTitle.SetActive(false);
+        if (fadeImage != null) fadeImage.raycastTarget = false;   // don't block clicks on the menu underneath
+        styled = StyledMenuScreen.Create("StyledTitleScreen", -1);  // under the old canvas, so fades cover it
+        styled.PanelOpacity = panelOpacity;
+        StyledScreens.TitleLogo(styled);
+    }
+
+    void OnDestroy()
+    {
+        if (styled != null) StyledMenuScreen.DestroyGameObject(styled.gameObject);
+    }
+
+    // ---------- styled screens ----------
+
+    void ShowStyledMain()
+    {
+        bool anySave = slotExists(0) || slotExists(1) || slotExists(2);
+        styled.ShowMenu("MAIN MENU", new System.Collections.Generic.List<StyledMenuScreen.Item>
+        {
+            new StyledMenuScreen.Item { label = "NEW GAME", description = "Start a fresh adventure in one of three save slots.", onSubmit = OnNewGamePressed },
+            new StyledMenuScreen.Item { label = "CONTINUE", enabled = anySave,
+                description = anySave ? "Pick up where you left off." : "No saved games yet.", onSubmit = OnContinuePressed },
+            new StyledMenuScreen.Item { label = "SETTINGS", description = "Music volume.", onSubmit = OnSettingsPressed },
+            new StyledMenuScreen.Item { label = "QUIT", description = "Close the game.", onSubmit = OnQuitPressed },
+        }, null, anySave ? 1 : 0);
+    }
+
+    void ShowStyledSlots()
+    {
+        var items = new System.Collections.Generic.List<StyledMenuScreen.Item>();
+        for (int i = 0; i < 3; i++)
+        {
+            int slot = i;
+            bool exists = slotExists(i);
+            string detail = "EMPTY";
+            if (exists)
+            {
+                var data = loadSlot(i);
+                int lvl = data != null && data.heroes.Count > 0 ? data.heroes[0].level : 1;
+                detail = $"LV {lvl}   {data?.saveDateTime}";
+            }
+            string description = isNewGame
+                ? (exists ? "Start a new game here. This replaces the save in this slot." : "Start a new game in this empty slot.")
+                : (exists ? "Continue from this save." : "Nothing saved here.");
+            items.Add(new StyledMenuScreen.Item
+            {
+                label = $"SLOT {i + 1}", detail = detail, description = description,
+                enabled = isNewGame || exists,
+                onSubmit = () => { styled.Locked = true; OnSlotSelected(slot); },
+            });
+        }
+        items.Add(new StyledMenuScreen.Item { label = "BACK", description = "Back to the main menu.", onSubmit = OnSaveSlotBackPressed });
+        int first = isNewGame ? 0 : Mathf.Max(0, items.FindIndex(x => x.enabled));
+        styled.ShowMenu(isNewGame ? "NEW GAME" : "CONTINUE", items, OnSaveSlotBackPressed, first);
+    }
+
+    void ShowStyledSettings()
+    {
+        float volume = AudioManager.Instance != null ? AudioManager.Instance.musicVolume : 1f;
+        styled.ShowMenu("SETTINGS", new System.Collections.Generic.List<StyledMenuScreen.Item>
+        {
+            new StyledMenuScreen.Item { label = "MUSIC", isSlider = true, value = volume,
+                description = "Left / right (or drag) to change the music volume.", onValueChanged = OnVolumeChanged },
+            new StyledMenuScreen.Item { label = "BACK", description = "Back to the main menu.", onSubmit = OnSettingsBackPressed },
+        }, OnSettingsBackPressed);
     }
 
     // Main buttons
@@ -93,6 +177,7 @@ public class MainMenuUI : MonoBehaviour
     // Save slots
     void RefreshSaveSlots()
     {
+        if (styled != null) return;   // the styled slot list reads the saves itself
         UpdateSlotText(slot1Text, 0);
         UpdateSlotText(slot2Text, 1);
         UpdateSlotText(slot3Text, 2);
@@ -184,6 +269,13 @@ public class MainMenuUI : MonoBehaviour
         mainPanel.SetActive(false);
         saveSlotPanel.SetActive(false);
         settingsPanel.SetActive(false);
+        if (styled != null)
+        {
+            if (panel == saveSlotPanel) ShowStyledSlots();
+            else if (panel == settingsPanel) ShowStyledSettings();
+            else ShowStyledMain();
+            return;
+        }
         panel.SetActive(true);
     }
 

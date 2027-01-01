@@ -25,6 +25,29 @@ public class BattleResultUI : MonoBehaviour {
     public Image fadeImage;
     public float fadeInDuration = 1f;
 
+    [Header("New style")]
+    [Tooltip("Use the slanted victory / defeat screens. Untick for the original panels.")]
+    public bool useStyledScreens = true;
+    [Range(0.2f, 1f)] public float panelOpacity = 0.65f;
+    StyledMenuScreen styled;
+    public StyledMenuScreen StyledScreen => styled;
+
+    StyledMenuScreen EnsureStyled()
+    {
+        if (styled == null)
+        {
+            styled = StyledMenuScreen.Create("StyledResultScreen", 20);   // over the battle canvas and its fade
+            styled.PanelOpacity = panelOpacity;
+        }
+        styled.SetVisible(true);
+        return styled;
+    }
+
+    void OnDestroy()
+    {
+        if (styled != null) StyledMenuScreen.DestroyGameObject(styled.gameObject);
+    }
+
     void Awake()
     {
         Instance = this;
@@ -47,6 +70,11 @@ public class BattleResultUI : MonoBehaviour {
         yield return StartCoroutine(FadeIn());
 
         AudioManager.Instance?.PlayVictoryJingle();
+        if (useStyledScreens)
+        {
+            StyledScreens.Victory(EnsureStyled(), expGained, goldGained, levelUps, () => StartCoroutine(ReturnToOverworld()));
+            yield break;
+        }
         victoryPanel.SetActive(true);
         victoryExpText.text = $"EXP Gained: {expGained}";
         victoryGoldText.text = $"Gold Gained: {goldGained}";
@@ -66,8 +94,13 @@ public class BattleResultUI : MonoBehaviour {
 
     IEnumerator ShowGameOverRoutine()
     {
-        AudioManager.Instance.PlayGameOverJingle();
+        AudioManager.Instance?.PlayGameOverJingle();
         yield return StartCoroutine(FadeIn());
+        if (useStyledScreens)
+        {
+            StyledScreens.GameOver(EnsureStyled(), ReturnToTitleAfterGameOver);
+            yield break;
+        }
         gameOverPanel.SetActive(true);
 
         gameOverReturnButton.onClick.AddListener(() =>
@@ -77,6 +110,13 @@ public class BattleResultUI : MonoBehaviour {
             AudioManager.Instance?.PlayOverworldMusic();
             UnityEngine.SceneManagement.SceneManager.LoadScene(BattleData.gameOverScene);
         });
+    }
+
+    void ReturnToTitleAfterGameOver()
+    {
+        AudioManager.Instance?.ResetSavedTime();
+        AudioManager.Instance?.PlayOverworldMusic();
+        UnityEngine.SceneManagement.SceneManager.LoadScene(BattleData.gameOverScene);
     }
 
     IEnumerator FadeIn()

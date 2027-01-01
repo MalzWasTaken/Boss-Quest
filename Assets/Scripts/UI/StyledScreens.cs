@@ -176,6 +176,43 @@ public static class StyledScreens
         }, null);
     }
 
+    // ---------------------------------------------------------------- boss door
+
+    // "Are you ready?" before the final boss: the boss's name, recommended vs your level,
+    // and CHALLENGE / NOT YET. Starts on NOT YET when the party is under-levelled.
+    public static void BossConfirm(StyledMenuScreen s, string bossName, int recommended, int yours,
+                                   Action onChallenge, Action onNotYet)
+    {
+        s.ClearDecor();
+        s.SetDim(0.5f);
+        var tag = StyledMenuScreen.NewRect("FinalBattleTag", s.Decor);
+        StyledMenuScreen.Place(tag, 76, 118, 250, 44);
+        tag.localEulerAngles = new Vector3(0, 0, 6f);
+        StyledMenuScreen.NewPolygon("Bg", tag, 0, 0, 250, 44, Red).SetSkewedRect(14);
+        var tagText = StyledMenuScreen.NewText("Text", tag, 0, 0, 250, 44, BattleMenuFonts.Anton, 26, Bone, TextAlignmentOptions.Center);
+        tagText.text = "FINAL BATTLE";
+        tagText.characterSpacing = 6;
+        StyledMenuScreen.BigTitle(s.Decor, "BossName", bossName.ToUpperInvariant(), 60, 150, 640, 150, 118, Bone, 6f, 8f);
+
+        bool ready = yours >= recommended;
+        Lines(s, new List<(string, string, Color)>
+        {
+            ("RECOMMENDED", "LV " + recommended, Gold),
+            ("YOUR PARTY", "LV " + yours, ready ? Gold : Red),
+            (ready ? "Once you enter, there is no return." : "You may not be ready. There is no return.", "", ready ? Bone : Red),
+        }, 320f);
+
+        s.panelPos = new Vector2(760, 300);
+        s.panelWidth = 440f;
+        s.ShowMenu("ARE YOU READY?", new List<StyledMenuScreen.Item>
+        {
+            new StyledMenuScreen.Item { label = "CHALLENGE", description = $"Face {bossName}. There is no turning back.",
+                                        onSubmit = () => { s.Locked = true; onChallenge?.Invoke(); } },
+            new StyledMenuScreen.Item { label = "NOT YET", description = "Step away and prepare.",
+                                        onSubmit = () => onNotYet?.Invoke() },
+        }, null, ready ? 0 : 1);
+    }
+
     // ---------------------------------------------------------------- animation
 
     static IEnumerator SweepIn(RectTransform rt)

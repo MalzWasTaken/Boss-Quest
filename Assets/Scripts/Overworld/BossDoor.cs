@@ -21,8 +21,38 @@ public class BossDoor : MonoBehaviour
     public Button yesButton;
     public Button noButton;
 
+    [Header("New style")]
+    [Tooltip("Use the slanted gold confirm screen. Untick for the original panel.")]
+    public bool useStyledConfirm = true;
+    public string bossName = "Wrecktrix";
+    [Range(0.2f, 1f)] public float panelOpacity = 0.65f;
+    StyledMenuScreen styled;
+    public StyledMenuScreen StyledScreen => styled;
+    public bool ConfirmOpen => confirmOpen;
+
     bool playerInRange = false;
     bool confirmOpen = false;
+
+    void OnDestroy()
+    {
+        if (styled != null) StyledMenuScreen.DestroyGameObject(styled.gameObject);
+    }
+
+    void ShowStyledConfirm(int playerLevel)
+    {
+        if (styled == null)
+        {
+            styled = StyledMenuScreen.Create("StyledBossConfirm", 40);   // under the pause menu (50)
+            styled.PanelOpacity = panelOpacity;
+        }
+        styled.SetVisible(true);
+        StyledScreens.BossConfirm(styled, bossName, recommendedLevel, playerLevel, EnterBossArena, CloseConfirm);
+    }
+
+    void HideStyledConfirm()
+    {
+        if (styled != null) styled.SetVisible(false);
+    }
 
     void Start()
     {
@@ -67,7 +97,7 @@ public class BossDoor : MonoBehaviour
         StyledHUD.Instance?.ClearPrompt(this);
     }
 
-    void OpenConfirm()
+    public void OpenConfirm()
     {
         int playerLevel = GetPlayerLevel();
         confirmOpen = true;
@@ -89,26 +119,34 @@ public class BossDoor : MonoBehaviour
                 $"Challenge Wrecktrix?";
         }
 
-        confirmPanel.SetActive(true);
-
         // Free cursor so player can click Yes/No
         CameraFollow.SuppressCursorLock = true;
         Cursor.lockState = CursorLockMode.Confined;
         Cursor.visible = true;
 
+        if (useStyledConfirm)
+        {
+            confirmPanel.SetActive(false);
+            ShowStyledConfirm(playerLevel);
+            return;
+        }
+
+        confirmPanel.SetActive(true);
         yesButton.Select(); // keyboard focus on Yes by default
     }
 
-    void CloseConfirm()
+    public void CloseConfirm()
     {
         confirmOpen = false;
         confirmPanel.SetActive(false);
+        HideStyledConfirm();
 
         // Hand cursor back to normal gameplay
         CameraFollow.SuppressCursorLock = false;
         AudioManager.Instance?.PlayOverworldMusic();
 
         // If still in range, show prompt again
+        if (player == null) return;
         float dist = Vector3.Distance(transform.position, player.position);
         if (dist <= interactRange)
         {
@@ -117,9 +155,10 @@ public class BossDoor : MonoBehaviour
         }
     }
 
-    void EnterBossArena()
+    public void EnterBossArena()
     {
         confirmPanel.SetActive(false);
+        HideStyledConfirm();
         CameraFollow.SuppressCursorLock = false;
 
         // Teleport so the visual context shifts even though it's the same scene

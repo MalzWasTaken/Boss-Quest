@@ -25,15 +25,53 @@ public class OverworldHUD : MonoBehaviour
 
     public List<HeroHUDEntry> entries;
 
+    [Header("New style")]
+    [Tooltip("Use the slanted party cards, EXP strip and key prompts. Untick for the original HUD.")]
+    public bool useStyledHUD = true;
+
     private bool isExpanded = false;
+    StyledHUD styled;
+
+    void Awake()
+    {
+        if (!useStyledHUD) return;
+        styled = StyledHUD.Instance != null ? StyledHUD.Instance : StyledHUD.Create();
+        HideOldHUD();
+    }
+
+    void OnDestroy()
+    {
+        if (styled != null) StyledMenuScreen.DestroyGameObject(styled.gameObject);
+    }
+
+    public void HideOldHUD()
+    {
+        if (entries == null) return;
+        foreach (var e in entries)
+        {
+            // each entry's bars and name live under one "HeroNEntry" object
+            var root = e.hpBarCollapsed != null ? e.hpBarCollapsed.transform.parent
+                     : e.heroName != null ? e.heroName.transform.parent : null;
+            if (root != null && root != transform) root.gameObject.SetActive(false);
+            else
+            {
+                if (e.hpBarCollapsed != null) e.hpBarCollapsed.gameObject.SetActive(false);
+                if (e.mpBarCollapsed != null) e.mpBarCollapsed.gameObject.SetActive(false);
+                if (e.heroName != null) e.heroName.gameObject.SetActive(false);
+                if (e.expandedPanel != null) e.expandedPanel.SetActive(false);
+            }
+        }
+    }
 
     void Start()
     {
+        if (styled != null) return;
         RefreshLayout();
     }
 
     void Update()
     {
+        if (styled != null) return;   // the styled HUD updates itself
         // if (Keyboard.current.tabKey.wasPressedThisFrame)
         // {
         //     isExpanded = !isExpanded;

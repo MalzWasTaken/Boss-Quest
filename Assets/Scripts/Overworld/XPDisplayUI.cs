@@ -7,6 +7,13 @@ public class XPDisplayUI : MonoBehaviour
 
     void Update()
     {
+        if (StyledHUD.Instance != null)
+        {
+            // the styled HUD shows EXP under the party cards
+            if (xpText != null && xpText.gameObject.activeSelf) xpText.gameObject.SetActive(false);
+            return;
+        }
+
         if (BattleData.heroStats == null || BattleData.heroStats.Count == 0)
         {
             xpText.text = "";

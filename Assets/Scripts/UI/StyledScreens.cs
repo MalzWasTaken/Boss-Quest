@@ -62,7 +62,8 @@ public static class StyledScreens
         lv.text = "LV " + h.level;
         Bar(card, "Hp", 225, 15, barW, h.maxHP > 0 ? h.currHP / h.maxHP : 0f, Bone);
         Bar(card, "Mp", 225, 31, barW, h.maxMP > 0 ? h.currMP / h.maxMP : 0f, Mana);
-        var nums = StyledMenuScreen.NewText("Numbers", card, 225 + barW + 6, 6, 50, 44, BattleMenuFonts.BarlowBold, 15, Bone, TextAlignmentOptions.TopRight);
+        float numsX = 225 + barW + 4;   // right of the bars, inside the card
+        var nums = StyledMenuScreen.NewText("Numbers", card, numsX, 6, w - numsX - 12, 44, BattleMenuFonts.BarlowBold, 15, Bone, TextAlignmentOptions.TopRight);
         nums.text = $"{Mathf.CeilToInt(h.currHP)}\n{Mathf.CeilToInt(h.currMP)}";
         nums.lineSpacing = -12;
     }

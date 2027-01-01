@@ -26,7 +26,7 @@ public class BossDoor : MonoBehaviour
 
     void Start()
     {
-        prompt.SetActive(false);
+        SetPromptVisible(false);
         confirmPanel.SetActive(false);
         yesButton.onClick.AddListener(EnterBossArena);
         noButton.onClick.AddListener(CloseConfirm);
@@ -43,7 +43,7 @@ public class BossDoor : MonoBehaviour
         if (nowInRange != playerInRange)
         {
             playerInRange = nowInRange;
-            prompt.SetActive(playerInRange);
+            SetPromptVisible(playerInRange);
         }
 
         if (playerInRange && Keyboard.current.eKey.wasPressedThisFrame)
@@ -52,11 +52,26 @@ public class BossDoor : MonoBehaviour
         }
     }
 
+    // The "E  CHALLENGE WRECKTRIX" prompt: on the styled HUD if there is one, else the old UI
+    void SetPromptVisible(bool visible)
+    {
+        var hud = StyledHUD.Instance;
+        if (hud == null) { prompt.SetActive(visible); return; }
+        prompt.SetActive(false);
+        if (visible) hud.SetPrompt(this, "E", "CHALLENGE WRECKTRIX");
+        else hud.ClearPrompt(this);
+    }
+
+    void OnDisable()
+    {
+        StyledHUD.Instance?.ClearPrompt(this);
+    }
+
     void OpenConfirm()
     {
         int playerLevel = GetPlayerLevel();
         confirmOpen = true;
-        prompt.SetActive(false);
+        SetPromptVisible(false);
         AudioManager.Instance?.PauseOverworldMusic(); 
 
         if (playerLevel < recommendedLevel)
@@ -98,7 +113,7 @@ public class BossDoor : MonoBehaviour
         if (dist <= interactRange)
         {
             playerInRange = true;
-            prompt.SetActive(true);
+            SetPromptVisible(true);
         }
     }
 

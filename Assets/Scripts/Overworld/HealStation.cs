@@ -24,7 +24,14 @@ public class HealStation : MonoBehaviour
         float distance = Vector3.Distance(transform.position, player.position);
         playerInRange = distance <= interactRange;
 
-        if (promptText!= null)
+        var hud = StyledHUD.Instance;
+        if (hud != null)
+        {
+            if (promptText != null && promptText.gameObject.activeSelf) promptText.gameObject.SetActive(false);
+            if (playerInRange) hud.SetPrompt(this, "E", "FULLY RECOVER");
+            else hud.ClearPrompt(this);
+        }
+        else if (promptText!= null)
             promptText.gameObject.SetActive(playerInRange);
 
         if (playerInRange && Keyboard.current.eKey.wasPressedThisFrame)
@@ -42,12 +49,18 @@ public class HealStation : MonoBehaviour
         }
 
         Debug.Log ("Party fully healed!");
+        StyledHUD.Instance?.Flash("PARTY FULLY RESTORED!");
 
         if (promptText != null)
         {
             promptText.text = "Party fully restored!";
         }
         Invoke(nameof(ResetPrompt), 2f);
+    }
+
+    void OnDisable()
+    {
+        StyledHUD.Instance?.ClearPrompt(this);
     }
 
     void ResetPrompt()
